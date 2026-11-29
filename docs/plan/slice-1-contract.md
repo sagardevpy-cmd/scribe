@@ -139,3 +139,11 @@ S1-01…S1-11 from 01-foundation.md. Backend: S1-02…S1-10 against real Postgre
 | `document_delivery` | s3-docs (optional) | `POST /api/documents/{id}/delivery-drafts` |
 
 Frontend `DraftKind` union in `frontend/src/api/types.ts` is owned by s23-frontend and lists all of these. Voice intake types (`state`, `draft_ids`, structured `error`) live only in `frontend/src/api/voice.ts`; other features import them.
+
+## Additional routes added during slices 2–4 (inventory addendum)
+
+`GET /api/business-days/current`, `GET /api/business-days`, `GET /api/business-days/{date}`; `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all`; `GET /api/preferences`; `GET /api/channel-identities`, `POST /api/channel-identities/whatsapp/unlink`; `GET /api/conversations/current`; `GET /api/messages/samples`; `GET /api/documents`; `GET /api/party-merges`; `GET /api/parties/{id}/canonical`; `GET /api/sales/{id}`; `GET /api/parties/{id}`. Exports use `GET /api/exports/{export}.csv?from=&to=`.
+
+## Stable error codes added
+
+401 `invalid_signature` (webhook), 400 `rejected` (webhook payload), 413 `payload_too_large` (webhook), 503 `not_configured` / `whatsapp_not_configured`, 413 `audio_too_large`, 415 `unsupported_audio`, 409 `idempotency_conflict`, 409 `idempotency_key_reused`, 409 `last_owner`, 409 `day_closed`; asynchronous job error/state codes `too_long` / `audio_too_long`, `provider_unavailable`.

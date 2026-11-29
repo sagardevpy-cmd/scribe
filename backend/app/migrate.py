@@ -53,17 +53,6 @@ TABLE_GRANTS: dict[str, tuple[str, ...]] = {
     "job": READ_WRITE,
     "outbox": READ_WRITE,
     "audit_event": READ_INSERT,
-    "sale": READ_INSERT,
-    "receivable": READ_INSERT,
-    "payment": READ_INSERT,
-    "allocation": READ_INSERT,
-    "settlement": READ_INSERT,
-    "settlement_item": READ_INSERT,
-    "advance_recovery": READ_INSERT,
-    "stock_return": READ_INSERT,
-    "document_counter": READ_WRITE,
-    "document": READ_INSERT,
-    "document_rendering": READ_INSERT,
     "alembic_version": ("SELECT",),
 }
 
@@ -85,17 +74,19 @@ def head_revision() -> str | None:
     return ",".join(sorted(heads)) or None
 
 
-def module_grants() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]]]:
-    """Collect TABLE_GRANTS / SCHEMA_GRANTS from every app/**/grants.py so feature modules own their grants."""
+def module_grants() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]], tuple[str, ...]]:
+    """Collect TABLE/SCHEMA/FUNCTION grants from every app/**/grants.py so feature modules own their grants."""
     tables: dict[str, tuple[str, ...]] = dict(TABLE_GRANTS)
     schemas: dict[str, tuple[str, ...]] = {}
+    functions: list[str] = list(FUNCTION_GRANTS)
     root = Path(__file__).resolve().parent
     for path in sorted(root.rglob("grants.py")):
         rel = path.relative_to(root.parent).with_suffix("")
         module = importlib.import_module(".".join(rel.parts))
         tables.update(getattr(module, "TABLE_GRANTS", {}))
         schemas.update(getattr(module, "SCHEMA_GRANTS", {}))
-    return tables, schemas
+        functions.extend(f for f in getattr(module, "FUNCTION_GRANTS", ()) if f not in functions)
+    return tables, schemas, tuple(functions)
 
 
 def apply_grants(conn: Connection, app_role: str) -> None:
@@ -105,7 +96,7 @@ def apply_grants(conn: Connection, app_role: str) -> None:
     conn.execute(text(f"GRANT USAGE ON SCHEMA public TO {app_role}"))
     for table in sorted(existing):
         conn.execute(text(f"REVOKE ALL ON TABLE {table} FROM {app_role}"))
-    tables, schemas = module_grants()
+    tables, schemas, functions = module_grants()
     for table, privileges in tables.items():
         if table in existing:
             conn.execute(text(f"GRANT {', '.join(privileges)} ON TABLE {table} TO {app_role}"))
@@ -117,7 +108,7 @@ def apply_grants(conn: Connection, app_role: str) -> None:
             conn.execute(text(f"GRANT {', '.join(privileges)} ON ALL TABLES IN SCHEMA {schema} TO {app_role}"))
             conn.execute(text(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {schema} TO {app_role}"))
     conn.execute(text(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {app_role}"))
-    for fn in FUNCTION_GRANTS:
+    for fn in functions:
         conn.execute(text(f"GRANT EXECUTE ON FUNCTION {fn} TO {app_role}"))
 
 
