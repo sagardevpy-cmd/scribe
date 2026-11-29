@@ -53,6 +53,13 @@ jobs:
           docker run --rm --network host -e PGPASSWORD=scribe_app_dev "$POSTGRES_IMAGE" \
             psql -h 127.0.0.1 -p 55432 -U scribe_app -d scribe -tAc 'select current_user'
 
+      - name: Install runtime native libraries (PDF shaping, fonts, audio)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fontconfig fonts-noto-core \
+            libharfbuzz-subset0 libharfbuzz0b libpango-1.0-0 libpangoft2-1.0-0 poppler-utils
+          sudo fc-cache -f
+
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
