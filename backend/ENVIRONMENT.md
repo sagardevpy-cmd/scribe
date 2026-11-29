@@ -94,7 +94,8 @@ Empty values are ignored (the default applies), so a copied `.env.example` with 
 | `SARVAM_API_KEY` | `(development placeholder; required in production)` |
 | `SARVAM_STT_MODEL` | `saaras:v4` |
 | `SARVAM_TIMEOUT_SECONDS` | `30.0` |
-| `GEMINI_MODEL` | `gemini-2.5-flash` |
+| `GEMINI_MODEL` | `gemini-3.8-flash` |
+| `GEMINI_THINKING_LEVEL` | `low` (Gemini 3+ only: minimal, low, medium, high) |
 | `GEMINI_TIMEOUT_SECONDS` | `60.0` |
 | `FFMPEG_PATH` | `(empty)` |
 | `WHATSAPP_ENABLED` | `False` |

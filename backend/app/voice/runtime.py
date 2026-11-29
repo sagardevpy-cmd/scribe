@@ -45,6 +45,7 @@ def get_providers(settings: Settings) -> Providers:
                 settings.database_url,
                 model=settings.gemini_model,
                 timeout=settings.gemini_timeout_seconds,
+                thinking_level=settings.gemini_thinking_level,
             )
         _cache[key] = Providers(stt=stt, interpreter=interpreter, ffmpeg=find_ffmpeg(settings.ffmpeg_path))
     return _cache[key]

@@ -32,7 +32,7 @@ from app.voice.tools import MAX_INSTRUCTIONS, ToolScope
 log = logging.getLogger("app.voice.agent")
 APP_NAME = "tradescribe"
 MAX_LLM_CALLS = 24
-GEMINI_MODEL = "gemini-2.5-flash"
+GEMINI_MODEL = "gemini-3.8-flash"
 
 INSTRUCTION = f"""You are TradeScribe's bookkeeping assistant for an Indian wholesale produce (mandi) commission agent.
 You think like an experienced munim. A BUSINESS CONTEXT snapshot (parties with balances, open lots with sales,
@@ -144,6 +144,11 @@ Rules:
 - If the message corrects an earlier draft (e.g. "rate teen sau tees", "quantity das karo") call patch_draft with only
   the changed fields; to drop a draft call cancel_draft. Never propose a new sale for a correction. If the tool
   reports ambiguity, ask which draft using the listed candidates.
+- OPEN DRAFTS in the context are entries waiting for a detail. When the user's message supplies that detail (a rate,
+  a quantity, a payment mode), complete the open draft with ONE patch_draft call and do NOT also propose the same
+  entry again; proposing it again would record it twice.
+- Whenever you need anything from the user (a missing detail, which party or lot, a confirmation of meaning), call
+  ask_clarification with your question; do not only write the question in your reply.
 - If the user refers to "that one", "haan" or "same as before" and it is not unambiguous from this conversation,
   ask which entry they mean.
 - At most {MAX_INSTRUCTIONS} instructions per message. If there are more, do not propose anything; call
@@ -522,12 +527,27 @@ def session_user_id(turn: TurnInput) -> str:
 
 
 class AdkGeminiInterpreter:
-    def __init__(self, api_key: str, database_url: str, *, model: str = GEMINI_MODEL, timeout: float = 60.0):
+    def __init__(
+        self,
+        api_key: str,
+        database_url: str,
+        *,
+        model: str = GEMINI_MODEL,
+        timeout: float = 60.0,
+        thinking_level: str | None = "low",
+    ):
         self._key = api_key
         self.model = model
+        self.thinking_level = thinking_level
         self.timeout = timeout
         self._engine = adk_engine(database_url)
         self.sessions = DatabaseSessionService(db_engine=self._engine)
+
+    def _thinking(self) -> types.ThinkingConfig | None:
+        """Gemini 3+ takes a thinking level (low keeps turns fast); older models keep their default behaviour."""
+        if not self.thinking_level or self.model.startswith("gemini-2"):
+            return None
+        return types.ThinkingConfig(thinking_level=self.thinking_level)
 
     async def aclose(self) -> None:
         await self._engine.dispose()
@@ -543,7 +563,7 @@ class AdkGeminiInterpreter:
             model=Gemini(model=self.model, client=Client(api_key=self._key)),
             instruction=INSTRUCTION + ("\n\n" + turn.context if turn.context else ""),
             tools=build_tools(tools),
-            generate_content_config=types.GenerateContentConfig(temperature=0),
+            generate_content_config=types.GenerateContentConfig(temperature=0, thinking_config=self._thinking()),
         )
         runner = Runner(agent=agent, app_name=APP_NAME, session_service=self.sessions)
         user_id = session_user_id(turn)

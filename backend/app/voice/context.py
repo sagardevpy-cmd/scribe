@@ -115,6 +115,16 @@ async def build_snapshot(engine: AsyncEngine, actor: Actor, workspace_id: UUID, 
             """,
             {"uid": actor.user_id, "conv": conversation_id},
         )
+        open_drafts = await fetch_all(
+            conn,
+            """
+            SELECT d.id, d.kind, d.status, d.payload, d.preview FROM draft d
+            WHERE d.created_by = :uid AND d.status IN ('awaiting_confirmation', 'blocked')
+              AND d.id IN (SELECT unnest(s.draft_ids) FROM source_message s WHERE s.conversation_id = :conv)
+            ORDER BY d.created_at DESC LIMIT 10
+            """,
+            {"uid": actor.user_id, "conv": conversation_id},
+        )
         caps = sorted(ctx.capabilities)
     by_lot: dict[Any, list[dict[str, Any]]] = {}
     for s in sales:
@@ -153,6 +163,19 @@ async def build_snapshot(engine: AsyncEngine, actor: Actor, workspace_id: UUID, 
         )
     n, g = (today_sales["n"], int(today_sales["g"])) if today_sales else (0, 0)
     lines.append(f"TODAY: {n} confirmed sale(s), total {rupees(g)}.")
+    lines.append(
+        "OPEN DRAFTS IN THIS CONVERSATION (not recorded yet; if the user is now giving the missing detail, "
+        "complete it with patch_draft instead of proposing the same entry again):"
+    )
+    for d in open_drafts:
+        missing = ", ".join(((d["preview"] or {}).get("missing_fields")) or []) or "none"
+        brief = {k: v for k, v in (d["payload"] or {}).items() if v not in (None, "") and not k.endswith("_id")}
+        lines.append(
+            f"- draft {str(d['id'])[:8]} {d['kind']} ({d['status']}), missing: {missing}; "
+            f"{json.dumps(brief, ensure_ascii=False)}"
+        )
+    if not open_drafts:
+        lines.append("- none")
     lines.append("RECENT RECORDS IN THIS CONVERSATION (newest first):")
     for r in recent:
         lines.append(f"- {r['short_ref']} {r['kind']}: {r['summary']}")

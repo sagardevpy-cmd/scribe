@@ -158,7 +158,9 @@ async def test_calculate_tool_result_grounds_the_reply(owner: ApiClient, app: An
 
 async def test_hindi_question_without_records_is_a_clarification(owner: ApiClient, app: Any, market: dict) -> None:
     async def script(turn: Any, tools: Any) -> str:
-        return "रमेश के टमाटर की बिक्री के लिए मुझे प्रति क्रेट का रेट जानना होगा।"
+        q = "रमेश के टमाटर की बिक्री के लिए मुझे प्रति क्रेट का रेट जानना होगा।"
+        await tools.ask_clarification(q, ["rate_rupees"])
+        return q
 
     receipt = await send_text(owner, "Ramesh ka 10 crate Salim ko udhaar", "req-d42-ask")
     await drain(app, fakes(interpreter=FakeInterpreter(script, model_reply=True)))

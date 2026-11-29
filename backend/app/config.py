@@ -63,7 +63,9 @@ class Settings(BaseSettings):
     sarvam_api_key: SecretStr = SecretStr("")
     sarvam_stt_model: str = "saaras:v4"
     sarvam_timeout_seconds: float = Field(default=30.0, gt=0)
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.8-flash"
+    # Gemini 3+ models take a thinking level; 2.5 models ignore it (they use a thinking budget instead).
+    gemini_thinking_level: Literal["minimal", "low", "medium", "high"] = "low"
     gemini_timeout_seconds: float = Field(default=60.0, gt=0)
     ffmpeg_path: str = ""
     voice_auto_record: bool = True

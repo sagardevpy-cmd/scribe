@@ -205,7 +205,9 @@ async def test_voice_undo_is_surfaced_as_a_recorded_reversal(trader: ApiClient, 
 
 async def test_model_question_without_tools_is_a_clarification(trader: ApiClient, app: Any) -> None:
     async def ask(turn: Any, tools: Any) -> str:
-        return "गणेश के टमाटर सुरेश ट्रेडर्स को बेचने के लिए, मुझे प्रति क्रेट का रेट जानना होगा।"
+        q = "गणेश के टमाटर सुरेश ट्रेडर्स को बेचने के लिए, मुझे प्रति क्रेट का रेट जानना होगा।"
+        await tools.ask_clarification(q, ["rate_rupees"])
+        return q
 
     receipt = await send_text(trader, "Ganesh ke 5 crate Suresh ko udhaar", "req-ask-1")
     await drain(app, fakes(interpreter=FakeInterpreter(ask, model_reply=True)))
@@ -265,3 +267,56 @@ async def test_snapshot_stock_after_sale_correction_matches_lot(trader: ApiClien
     )
     text = await build_snapshot(app.state.engine, actor, UUID(trader.ws), UUID(conv))
     assert "available 12 crate" in text, text
+
+
+async def test_answer_that_patches_and_reproposes_records_one_sale(trader: ApiClient, app: Any) -> None:
+    """Regression (gemini-3.8-flash): the rate answer both patched the held sale draft and proposed the full sale,
+    which recorded two identical sales. The held draft must be closed instead."""
+    ws = trader.ws
+    await run(trader, app, "Ganesh 50 crate tamatar laya", "req-twin-1", arrival("Ganesh", "50"))
+    await run(
+        trader,
+        app,
+        "Ganesh ke 5 crate Suresh ko udhaar",
+        "req-twin-2",
+        script_of(
+            ("propose_party", {"display_name": "Suresh Traders", "role": "buyer"}),
+            (
+                "propose_sale",
+                {
+                    "farmer_query": "Ganesh",
+                    "crop": "tamatar",
+                    "buyer_query": "Suresh Traders",
+                    "quantity": "5",
+                    "payment_mode": "credit",
+                },
+            ),
+        ),
+    )
+    await run(
+        trader,
+        app,
+        "450 rupaye crate",
+        "req-twin-3",
+        script_of(
+            (
+                "propose_sale",
+                {
+                    "farmer_query": "Ganesh",
+                    "crop": "tamatar",
+                    "buyer_query": "Suresh Traders",
+                    "quantity": "5",
+                    "rate_rupees": "450",
+                    "payment_mode": "credit",
+                },
+            ),
+            ("patch_draft", {"rate_rupees": "450"}),
+        ),
+    )
+    assert receipts(ws, "sale") == 1
+    open_sales = superuser_sql(
+        "SELECT count(*) FROM draft WHERE workspace_id = %s AND kind = 'sale' AND status IN "
+        "('awaiting_confirmation', 'blocked')",
+        (ws,),
+    )[0][0]
+    assert open_sales == 0
