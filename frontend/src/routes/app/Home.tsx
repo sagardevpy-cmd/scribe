@@ -20,7 +20,26 @@ export function Home() {
   return (
     <>
       <PageTitle sub={ws.workspace?.mandi_city ?? undefined}>{ws.businessName}</PageTitle>
+      {ws.can("record_sales") ? (
+        <Link
+          to={ws.path("assistant")}
+          className="mb-3 flex min-h-28 items-center gap-4 rounded-2xl bg-brand-900 px-5 py-4 text-white shadow-md hover:bg-brand-800"
+          data-testid="home-speak"
+        >
+          <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-white/15" aria-hidden="true">
+            <svg viewBox="0 0 24 24" className="size-9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" />
+            </svg>
+          </span>
+          <span className="flex flex-col">
+            <span className="text-2xl font-bold">Speak a sale</span>
+            <span className="text-brand-100">Record or type it, then check and confirm</span>
+          </span>
+        </Link>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-2">
+        {ws.can("record_sales") ? <ActionTile to={ws.path("sales/new")} title="New sale" description="Lot, buyer, quantity and rate" /> : null}
+        {ws.can("record_payments") ? <ActionTile to={ws.path("money")} title="Money" description="Received, paid, advances" /> : null}
         {ws.can("record_arrivals") ? <ActionTile to={ws.path("lots/new")} title="New lot arrival" description="Farmer, crop and quantity" /> : null}
         {ws.can("manage_parties") ? <ActionTile to={ws.path("parties/new")} title="Add a farmer or buyer" description="With village or shop details" /> : null}
       </div>

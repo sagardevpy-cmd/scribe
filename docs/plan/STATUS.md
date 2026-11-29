@@ -3,15 +3,15 @@
 Updated: 2026-11-29
 Branch: feat-scribe-system
 Repository bootstrap: b1d90d9
-Application implementation: slice 1 complete; slices 2–4 starting
+Application implementation: slices 1–4 complete; slice 5 (deployment) next
 Planning documents: reviewed revision 1; see REVIEW.md for corrected scope/contract ambiguities. Installing this pack does not implement or test the application.
 
 | Slice | Implementation | Local verification | Live verification | Commit |
 |---|---|---|---|---|
 | 1 | Done | Pass (145 backend, 16 browser, fresh start) | Twilio provider-level pass; in-app live SMS pending | see git log |
-| 2 | Not started | Not run | Not run | — |
-| 3 | Not started | Not run | Not run | — |
-| 4 | Not started | Not run | Not run | — |
+| 2 | Done | Pass (Linux 261 backend, 56 browser) | Sarvam saaras:v4 + Gemini 2.5 flash live pass; real-speaker matrix not run | see git log |
+| 3 | Done | Pass (golden fixture, PDFs in 6 scripts) | Live API golden flow pass | see git log |
+| 4 | Done | Pass (signed webhook fixtures, races, amendments) | WhatsApp live blocked: Meta credentials pending | see git log |
 | 5 | Not started | Not run | Not run | — |
 
 ## Next action

@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_APP_SECRET = "dev-insecure-app-secret-change-me"
@@ -38,15 +38,34 @@ class Settings(BaseSettings):
     twilio_verify_service_sid: str = ""
     otp_phone_hourly_limit: int = 5
     otp_ip_hourly_limit: int = 20
-    sample_ip_hourly_limit: int = 20
+    sample_ip_hourly_limit: int = Field(
+        default=20,
+        gt=0,
+        validation_alias=AliasChoices("sample_session_rate_limit_per_hour", "sample_ip_hourly_limit"),
+    )
     session_ttl_days: int = 30
 
     gemini_api_key: SecretStr = SecretStr("")
     sarvam_api_key: SecretStr = SecretStr("")
+    sarvam_stt_model: str = "saaras:v4"
+    sarvam_timeout_seconds: float = Field(default=30.0, gt=0)
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_timeout_seconds: float = Field(default=60.0, gt=0)
+    ffmpeg_path: str = ""
     whatsapp_access_token: SecretStr = SecretStr("")
     whatsapp_phone_number_id: str = ""
     whatsapp_app_secret: SecretStr = SecretStr("")
     whatsapp_verify_token: SecretStr = SecretStr("")
+    whatsapp_waba_id: str = ""
+    whatsapp_display_number: str = ""
+    # Graph API v26.0 released 2026-07-29 (developers.facebook.com/docs/graph-api/changelog/version26.0).
+    whatsapp_graph_version: str = "v26.0"
+    whatsapp_graph_base_url: str = "https://graph.facebook.com"
+    whatsapp_max_body_bytes: int = Field(default=262_144, gt=0)
+    whatsapp_send_timeout_seconds: float = Field(default=10.0, gt=0)
+    # Approved utility template with one body text parameter, used outside the 24-hour service window.
+    whatsapp_template_name: str = ""
+    whatsapp_template_language: str = "en"
 
     worker_heartbeat_seconds: float = Field(default=10.0, gt=0)
     worker_poll_seconds: float = Field(default=1.0, gt=0)
@@ -79,6 +98,14 @@ class Settings(BaseSettings):
         if p == "test":
             return "test" if self.app_env == "test" else None
         return None
+
+    @property
+    def whatsapp_inbound_configured(self) -> bool:
+        return bool(self.whatsapp_app_secret.get_secret_value() and self.whatsapp_phone_number_id)
+
+    @property
+    def whatsapp_outbound_configured(self) -> bool:
+        return bool(self.whatsapp_access_token.get_secret_value() and self.whatsapp_phone_number_id)
 
     def otp_hmac_key(self) -> bytes:
         if self.otp_hmac_secret is not None and self.otp_hmac_secret.get_secret_value():

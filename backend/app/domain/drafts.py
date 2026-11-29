@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.context import WorkspaceContext, audit, next_ref, resolve_membership, workspace_transaction
 from app.db import execute, fetch_one, jsonb, set_scope
+from app.domain import money_kinds  # noqa: F401  (registers money draft kinds)
 from app.domain.capabilities import DRAFT_CAPABILITY
 from app.domain.draft_kinds import HANDLERS, CommitInfo, DraftKind, Evaluation
 from app.domain.ledger import open_business_day

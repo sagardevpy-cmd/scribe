@@ -13,7 +13,15 @@ from app.config import Settings, get_settings
 from app.db import create_engine
 from app.errors import envelope, install_error_handlers
 from app.migrate import head_revision
-from app.routes import auth, business, platform, workspaces
+from app.routes import auth, business, money, platform, workspaces
+from app.routes import conversations as s2_conversations
+from app.routes import dayclose as s4_dayclose
+from app.routes import documents as s3_documents
+from app.routes import messages as s2_messages
+from app.routes import notifications as s4_notifications
+from app.routes import reports as s3_reports
+from app.routes import team as s4_team
+from app.routes import whatsapp as s4_whatsapp
 from app.security import CsrfMiddleware
 from app.sms import build_sms_adapter
 
@@ -68,7 +76,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     install_error_handlers(app)
     app.add_middleware(CsrfMiddleware, settings=settings)
-    for module in (platform, auth, workspaces, business):
+    for module in (platform, auth, workspaces, business, money):
+        app.include_router(module.router)
+    for module in (s4_dayclose, s4_notifications, s4_team, s4_whatsapp):
+        app.include_router(module.router)
+    for module in (s2_messages, s2_conversations):
+        app.include_router(module.router)
+    for module in (s3_documents, s3_reports):
         app.include_router(module.router)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)

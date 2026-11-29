@@ -7,6 +7,7 @@ import { PartyIdentity } from "../../components/draft/PreviewParts";
 import { Alert, Amount, Button, Card, KeyValues, LinkButton, Loading, PageTitle } from "../../components/ui";
 import { useParty } from "../../state/queries";
 import { useWorkspace } from "../../state/workspace";
+import { PartyLedger } from "../../features/payments/PartyLedger";
 
 export function PartyDetail() {
   const { partyId = "" } = useParams();
@@ -92,6 +93,14 @@ function PartyView({ party }: { party: Party }) {
           </LinkButton>
         ) : null}
       </Card>
+
+      <PartyLedger party={party} />
+
+      {ws.can("merge_parties") ? (
+        <LinkButton to={ws.path(`parties/${party.id}/merge`)} variant="ghost" className="mt-4">
+          Merge duplicate…
+        </LinkButton>
+      ) : null}
     </>
   );
 }

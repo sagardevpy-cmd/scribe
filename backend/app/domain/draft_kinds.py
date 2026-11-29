@@ -40,6 +40,12 @@ class CommitInfo:
     event_id: UUID
     receipt_ref: str
     posting_date: date
+    # Set for amendment replacements: the corrected record keeps the original's effective date.
+    effective_date: date | None = None
+
+    @property
+    def effective(self) -> date:
+        return self.effective_date or self.posting_date
 
 
 def rupees(paise: int) -> str:
@@ -628,7 +634,7 @@ class LotArrival(DraftKind):
             ctx.workspace_id,
             info.event_id,
             plan["lines"],
-            effective_date=info.posting_date,
+            effective_date=info.effective,
             posting_date=info.posting_date,
             memo=f"Lot {lot['short_ref']} additional arrival",
         )

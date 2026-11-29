@@ -19,8 +19,12 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.config import Settings, get_settings
+from app.dayclose.jobs import JOB_HANDLERS as S4_JOB_HANDLERS
+from app.dayclose.jobs import configure as configure_s4_jobs
+from app.dayclose.jobs import enqueue_due_reminders
 from app.db import create_engine, execute, fetch_one, scoped_transaction, set_local, set_scope
 from app.domain.values import utcnow
+from app.voice.pipeline import ENGINE_JOB_HANDLERS as VOICE_JOB_HANDLERS
 
 log = logging.getLogger("app.worker")
 
@@ -49,6 +53,11 @@ async def _receipt_outbox(conn: AsyncConnection, job: dict[str, Any]) -> None:
 
 
 HANDLERS: dict[str, Handler] = {"noop": _noop, "receipt_outbox": _receipt_outbox}
+HANDLERS.update(S4_JOB_HANDLERS)
+
+# Handlers that manage their own short transactions (provider calls must not run inside one).
+EngineHandler = Callable[[AsyncEngine, Settings, dict[str, Any]], Awaitable[None]]
+ENGINE_HANDLERS: dict[str, EngineHandler] = dict(VOICE_JOB_HANDLERS)
 
 
 def backoff(attempts: int) -> timedelta:
@@ -61,6 +70,7 @@ class Worker:
         self.settings = settings
         self.worker_id = worker_id or f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
         self.stopping = asyncio.Event()
+        configure_s4_jobs(settings)
 
     async def heartbeat(self) -> None:
         async with self.engine.begin() as conn:
@@ -74,6 +84,10 @@ class Worker:
                 {"id": self.worker_id, "host": socket.gethostname(), "pid": os.getpid()},
             )
             await execute(conn, "DELETE FROM rate_limit_hit WHERE created_at < now() - interval '1 day'")
+        try:
+            await enqueue_due_reminders(self.engine)
+        except Exception:
+            log.exception("day-close reminder scheduling failed")
 
     async def mark_stopped(self) -> None:
         async with self.engine.begin() as conn:
@@ -135,11 +149,15 @@ class Worker:
 
     async def process(self, job: dict[str, Any]) -> None:
         handler = HANDLERS.get(job["kind"])
+        engine_handler = ENGINE_HANDLERS.get(job["kind"])
         try:
-            if handler is None:
+            if engine_handler is not None:
+                await engine_handler(self.engine, self.settings, job)
+            elif handler is None:
                 raise LookupError(f"unknown job kind {job['kind']}")
-            async with scoped_transaction(self.engine, workspace_id=job["workspace_id"], user_id=None) as conn:
-                await handler(conn, job)
+            else:
+                async with scoped_transaction(self.engine, workspace_id=job["workspace_id"], user_id=None) as conn:
+                    await handler(conn, job)
         except Exception as exc:
             log.warning(
                 "job %s (%s) failed attempt %s: %s", job["id"], job["kind"], job["attempts"], type(exc).__name__

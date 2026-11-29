@@ -41,6 +41,10 @@ RUN apt-get update \
       ffmpeg \
       fontconfig \
       fonts-noto-core \
+      libharfbuzz-subset0 \
+      libharfbuzz0b \
+      libpango-1.0-0 \
+      libpangoft2-1.0-0 \
       libpq5 \
       tini \
  && rm -rf /var/lib/apt/lists/* \

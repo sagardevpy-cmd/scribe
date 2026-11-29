@@ -212,7 +212,24 @@ export interface Lot {
   created_at: Timestamp;
 }
 
-export type DraftKind = "party_create" | "lot_intake" | "lot_arrival" | "opening_balance";
+export type DraftKind =
+  | "party_create"
+  | "lot_intake"
+  | "lot_arrival"
+  | "opening_balance"
+  | "sale"
+  | "collection"
+  | "payout"
+  | "advance"
+  | "cost_payment"
+  | "settlement"
+  | "lot_return"
+  | "lot_carry"
+  | "lot_close"
+  | "day_close"
+  | "amendment"
+  | "party_merge"
+  | "document_delivery";
 export type DraftStatus = "awaiting_confirmation" | "blocked" | "committed" | "cancelled" | "expired" | "superseded";
 
 export interface JournalLine {
@@ -260,7 +277,7 @@ export interface Receipt {
   business_event_id: UUID | null;
   summary: string;
   created_at: Timestamp;
-  result: { party?: Party; lot?: Lot; opening_balance?: Record<string, unknown> };
+  result: { party?: Party; lot?: Lot; opening_balance?: Record<string, unknown>; [key: string]: unknown };
 }
 
 export interface Draft {
