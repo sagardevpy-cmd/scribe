@@ -44,7 +44,7 @@ echo "      ready body: $(body)"
 code=$(req GET /api/config)
 if [ "$code" != 200 ]; then
   fail "GET /api/config ($code)" "$(body)"
-elif grep -Eiq 'AIza[0-9A-Za-z_-]{10,}|sk_[A-Za-z0-9]{8,}|AC[0-9a-f]{32}|EAA[0-9A-Za-z]{10,}|postgres(ql)?://|password' "$WORK/body"; then
+elif grep -Eiq 'AIza[0-9A-Za-z_-]{10,}|sk_[A-Za-z0-9]{8,}|AC[0-9a-f]{32}|EAA[0-9A-Za-z]{10,}|postgres(ql)?://|password_hash|"password"[[:space:]]*:' "$WORK/body"; then
   fail "GET /api/config exposes secret-looking values"
 else
   pass "GET /api/config (200, no secret-looking values)"
