@@ -51,8 +51,8 @@ def _reset_schema() -> None:
 @pytest.fixture(scope="session")
 def database() -> list[str]:
     _reset_schema()
-    assert migrate.run(MIGRATION_URL, "scribe_app") == "0001_slice1"
-    assert migrate.run(MIGRATION_URL, "scribe_app") == "0001_slice1"
+    assert migrate.run(MIGRATION_URL, "scribe_app") == migrate.head_revision()
+    assert migrate.run(MIGRATION_URL, "scribe_app") == migrate.head_revision()
     with psycopg.connect(SUPER_URL) as conn:
         rows = conn.execute(
             "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'alembic_version'"
