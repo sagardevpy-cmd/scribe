@@ -1,0 +1,7 @@
+language,stt_numbers,party_resolution,correction_turns,reply_pdf,optional_tts,speaker_count,clean_noise_conditions,source_ids,first_pass_errors,residual_errors,latency,evidence
+Hindi_Hinglish,NOT_RUN,NOT_RUN,NOT_RUN,NOT_RUN,DISABLED,,,,,,,
+Telugu,NOT_RUN,NOT_RUN,NOT_RUN,NOT_RUN,DISABLED,,,,,,,
+Tamil,NOT_RUN,NOT_RUN,NOT_RUN,NOT_RUN,DISABLED,,,,,,,
+Marathi,NOT_RUN,NOT_RUN,NOT_RUN,NOT_RUN,DISABLED,,,,,,,
+Punjabi,NOT_RUN,NOT_RUN,NOT_RUN,NOT_RUN,DISABLED,,,,,,,
+Bengali,NOT_RUN,NOT_RUN,NOT_RUN,NOT_RUN,DISABLED,,,,,,,
