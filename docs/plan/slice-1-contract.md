@@ -118,3 +118,24 @@ Agents may read anything and must not edit outside their paths. Request cross-pa
 
 ## Acceptance tests owned in slice 1
 S1-01…S1-11 from 01-foundation.md. Backend: S1-02…S1-10 against real PostgreSQL using `scribe_app` for runtime assertions (no SQLite). Frontend/Playwright: S1-11 plus journeys 1–5 against the built app and real PostgreSQL. Infra: S1-01 fresh no-`.env` start and CI wiring.
+
+## Draft kind registry (fixed for slices 2–4)
+
+| kind | Owner | Route |
+|---|---|---|
+| `party_create`, `lot_intake`, `lot_arrival`, `opening_balance` | slice 1 | existing |
+| `sale` | s3-accounting | `POST /api/sales/drafts` |
+| `collection` | s3-accounting | `POST /api/collections/drafts` |
+| `payout` | s3-accounting | `POST /api/payouts/drafts` |
+| `advance` | s3-accounting | `POST /api/advances/drafts` |
+| `cost_payment` | s3-accounting | `POST /api/cost-payments/drafts` |
+| `settlement` | s3-accounting | `POST /api/settlements/drafts` |
+| `lot_return` | s3-accounting | `POST /api/lots/{id}/returns/drafts` |
+| `lot_carry` | s4-channels | `POST /api/lots/{id}/carry/drafts` |
+| `lot_close` | s4-channels | `POST /api/lots/{id}/close/drafts` |
+| `day_close` | s4-channels | `POST /api/day-close/drafts` |
+| `amendment` | s4-channels | `POST /api/amendments/drafts` |
+| `party_merge` | s4-channels | `POST /api/parties/merge-drafts` |
+| `document_delivery` | s3-docs (optional) | `POST /api/documents/{id}/delivery-drafts` |
+
+Frontend `DraftKind` union in `frontend/src/api/types.ts` is owned by s23-frontend and lists all of these. Voice intake types (`state`, `draft_ids`, structured `error`) live only in `frontend/src/api/voice.ts`; other features import them.
