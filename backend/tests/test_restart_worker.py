@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from app import migrate
 from app.artifacts import LocalArtifactStore
 from app.db import scoped_transaction
 from app.errors import AppError
@@ -126,7 +127,7 @@ def test_migrate_entrypoint_is_repeatable() -> None:
             [sys.executable, "-m", "app.migrate"], cwd=BACKEND, env=_env(), capture_output=True, text=True, timeout=60
         )
         assert proc.returncode == 0, proc.stderr
-        assert "0001_slice1" in proc.stderr
+        assert migrate.head_revision() in proc.stderr
     assert "scribe_app_dev" not in proc.stderr and "scribe_owner_dev" not in proc.stderr
 
 

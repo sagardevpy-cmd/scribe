@@ -4,6 +4,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from app import migrate
 from tests.conftest import ApiClient, superuser_sql
 
 
@@ -70,7 +71,7 @@ async def test_ready_reports_migration_and_worker(client: ApiClient, app: Any) -
     r = await client.get("/api/ready")
     body = r.json()
     assert r.status_code == 200 and body["status"] == "ready"
-    assert body["database"] is True and body["migrations"] == "0001_slice1"
+    assert body["database"] is True and body["migrations"] == migrate.head_revision()
     assert body["worker"] == {"last_heartbeat_at": None, "healthy": False}
     await Worker(app.state.engine, app.state.settings, worker_id="t1").heartbeat()
     body = (await client.get("/api/ready")).json()

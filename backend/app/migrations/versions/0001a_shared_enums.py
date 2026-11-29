@@ -12,9 +12,23 @@ branch_labels = None
 depends_on = None
 
 DRAFT_KINDS = (
-    "party_create", "lot_intake", "lot_arrival", "opening_balance",
-    "sale", "collection", "payout", "advance", "cost_payment", "settlement", "lot_return",
-    "lot_carry", "lot_close", "day_close", "amendment", "party_merge", "document_delivery",
+    "party_create",
+    "lot_intake",
+    "lot_arrival",
+    "opening_balance",
+    "sale",
+    "collection",
+    "payout",
+    "advance",
+    "cost_payment",
+    "settlement",
+    "lot_return",
+    "lot_carry",
+    "lot_close",
+    "day_close",
+    "amendment",
+    "party_merge",
+    "document_delivery",
 )
 MOVEMENT_TYPES = ("received", "sold", "returned", "damaged", "amend_out", "amend_in")
 ADVANCE_SOURCES = ("new_cash", "opening", "payout_excess")

@@ -53,6 +53,17 @@ TABLE_GRANTS: dict[str, tuple[str, ...]] = {
     "job": READ_WRITE,
     "outbox": READ_WRITE,
     "audit_event": READ_INSERT,
+    "sale": READ_INSERT,
+    "receivable": READ_INSERT,
+    "payment": READ_INSERT,
+    "allocation": READ_INSERT,
+    "settlement": READ_INSERT,
+    "settlement_item": READ_INSERT,
+    "advance_recovery": READ_INSERT,
+    "stock_return": READ_INSERT,
+    "document_counter": READ_WRITE,
+    "document": READ_INSERT,
+    "document_rendering": READ_INSERT,
     "alembic_version": ("SELECT",),
 }
 
@@ -105,6 +116,7 @@ def apply_grants(conn: Connection, app_role: str) -> None:
             conn.execute(text(f"GRANT USAGE ON SCHEMA {schema} TO {app_role}"))
             conn.execute(text(f"GRANT {', '.join(privileges)} ON ALL TABLES IN SCHEMA {schema} TO {app_role}"))
             conn.execute(text(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {schema} TO {app_role}"))
+    conn.execute(text(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {app_role}"))
     for fn in FUNCTION_GRANTS:
         conn.execute(text(f"GRANT EXECUTE ON FUNCTION {fn} TO {app_role}"))
 
