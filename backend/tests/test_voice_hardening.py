@@ -172,3 +172,47 @@ async def test_voice_party_search_excludes_merged_away_parties(owner: ApiClient,
         payment_mode="credit",
     )
     assert result["status"] == "ready" and scope.proposals[-1]["fields"]["buyer_id"] == market["buyer"]["id"]
+
+
+async def test_turn_lease_is_renewed_during_a_long_turn(
+    owner: ApiClient, app: Any, market: dict, monkeypatch: Any
+) -> None:
+    """A live turn keeps its short conversation lease alive by renewal, so no other job can take it over."""
+    from app.voice import pipeline
+
+    monkeypatch.setattr(pipeline, "TURN_LEASE_SECONDS", 0.6, raising=False)
+    seen: list[bool] = []
+
+    async def slow(turn: Any, tools: Any) -> str:
+        for _ in range(3):
+            await asyncio.sleep(0.5)
+            live = superuser_sql(
+                "SELECT turn_lease_holder IS NOT NULL AND turn_lease_until > now() "
+                "AND turn_lease_until < now() + interval '2 seconds' FROM conversation WHERE id = %s",
+                (turn.conversation_id,),
+            )[0][0]
+            seen.append(bool(live))
+        return await golden_script(turn, tools)
+
+    receipt = await send_text(owner, GOLDEN_TEXT, "req-turn-renew1")
+    await drain(app, fakes(interpreter=FakeInterpreter(slow)))
+    assert seen == [True, True, True], seen
+    assert (await status(owner, receipt))["stage"] in ("drafted", "clarification", "answered")
+
+
+async def test_stale_turn_lease_from_a_dead_worker_is_taken_over(owner: ApiClient, app: Any, market: dict) -> None:
+    """A lease left by a worker that died mid-turn expires on its own; the next turn proceeds once it lapses."""
+    receipt = await send_text(owner, GOLDEN_TEXT, "req-turn-stale1")
+    conv = superuser_sql(
+        "SELECT conversation_id FROM source_message WHERE workspace_id = %s ORDER BY received_at DESC LIMIT 1",
+        (owner.ws,),
+    )[0][0]
+    superuser_sql(
+        "UPDATE conversation SET turn_lease_holder = gen_random_uuid(), "
+        "turn_lease_until = now() + interval '1 second' WHERE id = %s",
+        (conv,),
+    )
+    started = time.monotonic()
+    await drain(app, fakes())
+    assert time.monotonic() - started < 15
+    assert (await status(owner, receipt))["stage"] == "drafted"
