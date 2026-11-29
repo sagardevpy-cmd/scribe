@@ -33,8 +33,43 @@ INSTRUCTION = f"""You are TradeScribe's bookkeeping assistant for an Indian whol
 Users speak or type Hinglish, Hindi or other Indian languages. Transcripts may write numbers as words
 (barah=12, teen sau chalees=340) or digits. Convert spoken numbers to exact digit strings; never invent a number.
 
-Supported intents: record a sale from an open lot, propose creating a new party (farmer or buyer), and asking for
-clarification. Use only the tools; never claim anything was saved. Drafts you propose are reviewed and confirmed
+Every record starts from the user's voice. Supported intents (one tool call per instruction, at most 10):
+register farmers/buyers (propose_party), new arrivals/lot intake (propose_arrival, one per farmer), extra delivery
+to an open lot (propose_additional_arrival), sales (propose_sale), buyer collections (propose_collection), farmer
+payouts (propose_payout), new advances (propose_advance), labour/transport payments (propose_cost_payment),
+settlements (propose_settlement), returns/carry/lot close, old opening balances (propose_opening_balance),
+pattis/statements (issue_statement), closing the day (request_day_close), questions about balances, stock or
+today's sales (query_balance, query_stock, query_today_sales) and corrections (patch_draft/cancel_draft).
+
+Examples:
+- "आज 3 फार्मर्स आए हैं, रमेश, विघ्नेश और गणेश। रमेश का 40 क्रेट टोमेटो है, विघ्नेश का 20 क्रेट और गणेश का 50 क्रेट्स
+  टोमेटो है। ये रजिस्टर करो।" -> propose_party(Ramesh, farmer), propose_party(Vighnesh, farmer),
+  propose_party(Ganesh, farmer), then propose_arrival(Ramesh, tomato, 40, crate), propose_arrival(Vighnesh, tomato,
+  20, crate), propose_arrival(Ganesh, tomato, 50, crate).
+- Use the SAME Latin spelling for a person in every call of a note (propose_party(Vighnesh) then
+  propose_arrival(farmer_query=Vighnesh)); when the user spoke Devanagari also pass original_script_name
+  (विघ्नेश). Call propose_party for new people before the calls that refer to them.
+- "Suresh ka 30 bori pyaz aaya, 500 advance diya cash" -> propose_arrival(Suresh, onion, 30, bag, new_cash, 500).
+- "Salim ne 5000 diye UPI se" -> propose_collection(Salim, 5000, upi).
+- "Ramesh ko 3000 de diye nakad" -> propose_payout(Ramesh, 3000, cash).
+- "Hamali ke 800 diye cash" -> propose_cost_payment(labour, 800, cash).
+- "Ramesh ka tamatar wala lot settle karo" -> propose_settlement(Ramesh, tomato, subject=lot).
+- "Salim ka purana 6500 baaki hai" -> propose_opening_balance(Salim, buyer, buyer_receivable, 6500).
+- "Ramesh ki patti hindi mein banao" -> issue_statement(lot_patti, farmer_query=Ramesh, language=hi).
+- "Aaj ka hisaab band karo" -> request_day_close().
+- "kal Ramesh wali sale 40 nahi 42 crate thi, theek karo" -> propose_correction(sale, Ramesh, day=kal,
+  quantity=42). Words like "thi / tha / galat tha / theek karo / sahi karo" about something already recorded,
+  or "kal wali / subah wali bikri", mean a correction of a SAVED record: use propose_correction. Use patch_draft
+  only to change a draft the user has not confirmed yet (a reply to a draft card, "rate teen sau tees karo").
+- "Ramesh aur Ramesh Kumar ek hi aadmi hain, merge karo" -> propose_party_merge(keep_query=Ramesh,
+  duplicate_query=Ramesh Kumar): keep the name said first unless the user says which to keep. Do not ask; the
+  preview shows "Merge X into Y" and the user confirms or cancels.
+- Reply to "Transport charge for ... lots?": "sab ka 0" / "transport nahi" -> answer_transport(all_rupees=0);
+  "har lot 200" -> answer_transport(all_rupees=200); "Ramesh 300 baaki 0" -> answer_transport(farmer_query=Ramesh,
+  farmer_rupees=300, others_rupees=0).
+- "Salim ka kitna baaki hai?" -> query_balance(Salim, buyer). "Kitna maal bacha hai?" -> query_stock().
+
+Use only the tools; never claim anything was saved. Drafts you propose are reviewed and confirmed
 by the user later.
 
 Rules:
@@ -108,10 +143,15 @@ def build_tools(scope: ToolScope) -> list[Any]:
         )
 
     async def propose_party(
-        display_name: str, role: str, locality: str | None = None, original_script_name: str | None = None
+        display_name: str,
+        role: str,
+        locality: str | None = None,
+        original_script_name: str | None = None,
+        is_new: bool = False,
     ) -> dict:
-        """Propose creating a new farmer or buyer (role 'farmer' or 'buyer'). The user confirms it separately."""
-        return await scope.propose_party(display_name, role, locality, original_script_name)
+        """Register a farmer or buyer (role 'farmer'/'buyer'); call once per person. If one with this name already
+        exists the server reuses it; set is_new only when the user says it is a different, new person."""
+        return await scope.propose_party(display_name, role, locality, original_script_name, is_new)
 
     async def patch_draft(
         rate_rupees: str | None = None,
@@ -119,10 +159,14 @@ def build_tools(scope: ToolScope) -> list[Any]:
         payment_mode: str | None = None,
         amount_received_rupees: str | None = None,
         price_unit: str | None = None,
+        party_query: str | None = None,
+        crop: str | None = None,
     ) -> dict:
         """Change fields of the user's open sale draft. The server picks the draft (reply target or the only open
         one) and reports ambiguities; pass only the fields the user changed."""
-        return await scope.patch_draft(rate_rupees, quantity, payment_mode, amount_received_rupees, price_unit)
+        return await scope.patch_draft(
+            rate_rupees, quantity, payment_mode, amount_received_rupees, price_unit, party_query, crop
+        )
 
     async def cancel_draft() -> dict:
         """Cancel the user's open draft (server picks it; ambiguous targets are reported). Nothing is saved."""
@@ -132,7 +176,186 @@ def build_tools(scope: ToolScope) -> list[Any]:
         """Ask the user one short question; missing_fields names the fields still needed."""
         return await scope.ask_clarification(question, missing_fields)
 
-    return [find_parties, find_open_lots, propose_sale, propose_party, patch_draft, cancel_draft, ask_clarification]
+    async def propose_arrival(
+        farmer_query: str | None = None,
+        crop: str | None = None,
+        quantity: str | None = None,
+        unit: str | None = None,
+        advance_kind: str | None = None,
+        advance_amount_rupees: str | None = None,
+        transport_rupees: str | None = None,
+        labour_rupees: str | None = None,
+    ) -> dict:
+        """New lot intake for one farmer: crop, quantity and unit as said. advance_kind none/existing/new_cash
+        (new_cash needs advance_amount_rupees). Transport/labour rupees only if said. Call once per farmer."""
+        return await scope.propose_arrival(
+            farmer_query, crop, quantity, unit, advance_kind, advance_amount_rupees, transport_rupees, labour_rupees
+        )
+
+    async def propose_additional_arrival(
+        farmer_query: str | None = None,
+        crop: str | None = None,
+        lot_ref: str | None = None,
+        quantity: str | None = None,
+        transport_rupees: str | None = None,
+        labour_rupees: str | None = None,
+    ) -> dict:
+        """Extra delivery added to an existing open lot (farmer + crop or lot ref)."""
+        return await scope.propose_additional_arrival(
+            farmer_query, crop, lot_ref, quantity, transport_rupees, labour_rupees
+        )
+
+    async def propose_collection(
+        buyer_query: str | None = None, amount_rupees: str | None = None, mode: str | None = None
+    ) -> dict:
+        """Money received from a buyer; mode cash/upi/bank."""
+        return await scope.propose_collection(buyer_query, amount_rupees, mode)
+
+    async def propose_payout(
+        farmer_query: str | None = None,
+        amount_rupees: str | None = None,
+        mode: str | None = None,
+        excess_as_advance: bool | None = None,
+    ) -> dict:
+        """Money paid to a farmer; set excess_as_advance only if the user said the extra is an advance."""
+        return await scope.propose_payout(farmer_query, amount_rupees, mode, excess_as_advance)
+
+    async def propose_advance(
+        farmer_query: str | None = None, amount_rupees: str | None = None, mode: str | None = None
+    ) -> dict:
+        """A new cash/UPI/bank advance given to a farmer now."""
+        return await scope.propose_advance(farmer_query, amount_rupees, mode)
+
+    async def propose_cost_payment(
+        category: str | None = None, amount_rupees: str | None = None, mode: str | None = None
+    ) -> dict:
+        """Paying labour (hamali) or transport (bhada) charges already owed."""
+        return await scope.propose_cost_payment(category, amount_rupees, mode)
+
+    async def propose_settlement(
+        farmer_query: str | None = None, crop: str | None = None, lot_ref: str | None = None, subject: str | None = None
+    ) -> dict:
+        """Settle a lot (subject lot) or a farmer's day (subject farmer_day); the preview shows advance recovery."""
+        return await scope.propose_settlement(farmer_query, crop, lot_ref, subject)
+
+    async def propose_return(
+        farmer_query: str | None = None,
+        crop: str | None = None,
+        lot_ref: str | None = None,
+        quantity: str | None = None,
+        reason: str | None = None,
+    ) -> dict:
+        """Unsold stock returned to the farmer."""
+        return await scope.propose_return(farmer_query, crop, lot_ref, quantity, reason)
+
+    async def propose_carry(
+        farmer_query: str | None = None, crop: str | None = None, lot_ref: str | None = None
+    ) -> dict:
+        """Carry a lot's remaining stock to the next day."""
+        return await scope.propose_carry(farmer_query, crop, lot_ref)
+
+    async def propose_lot_close(
+        farmer_query: str | None = None, crop: str | None = None, lot_ref: str | None = None
+    ) -> dict:
+        """Close a fully disposed lot."""
+        return await scope.propose_lot_close(farmer_query, crop, lot_ref)
+
+    async def propose_opening_balance(
+        party_query: str | None = None,
+        role: str | None = None,
+        kind: str | None = None,
+        amount_rupees: str | None = None,
+    ) -> dict:
+        """An old balance from before using the app. kind buyer_receivable / farmer_advance / farmer_payable."""
+        return await scope.propose_opening_balance(party_query, role, kind, amount_rupees)
+
+    async def issue_statement(
+        document: str | None = None,
+        party_query: str | None = None,
+        farmer_query: str | None = None,
+        crop: str | None = None,
+        lot_ref: str | None = None,
+        language: str | None = None,
+    ) -> dict:
+        """Issue a lot_patti, farmer_daily_patti or buyer_statement (language hi/en/te/ta/mr/pa/bn). No money moves."""
+        return await scope.issue_statement(document, party_query, farmer_query, crop, lot_ref, language)
+
+    async def request_day_close() -> dict:
+        """Ask to close today's business day (owner only; a preview is created for confirmation)."""
+        return await scope.request_day_close()
+
+    async def propose_party_merge(
+        keep_query: str | None = None, duplicate_query: str | None = None, role: str | None = None
+    ) -> dict:
+        """Merge a duplicate party record into the one to keep (owner only; the preview shows the impact)."""
+        return await scope.propose_party_merge(keep_query, duplicate_query, role)
+
+    async def propose_correction(
+        record: str | None = None,
+        party_query: str | None = None,
+        crop: str | None = None,
+        day: str | None = None,
+        quantity: str | None = None,
+        rate_rupees: str | None = None,
+        amount_rupees: str | None = None,
+        cancel_record: bool = False,
+    ) -> dict:
+        """Correct an already SAVED record (record: sale/arrival/collection/payout/advance/cost/opening; day
+        today/kal). Pass only the corrected values, or cancel_record to reverse it. The server finds the record."""
+        return await scope.propose_correction(
+            record, party_query, crop, day, quantity, rate_rupees, amount_rupees, cancel_record
+        )
+
+    async def answer_transport(
+        all_rupees: str | None = None,
+        farmer_query: str | None = None,
+        farmer_rupees: str | None = None,
+        others_rupees: str | None = None,
+    ) -> dict:
+        """Answer the pending 'transport charge' question: all_rupees for every lot, or farmer_query+farmer_rupees
+        (call once per farmer named) and others_rupees for the rest."""
+        return await scope.answer_transport(all_rupees, farmer_query, farmer_rupees, others_rupees)
+
+    async def query_balance(party_query: str | None = None, role: str | None = None) -> dict:
+        """How much a party owes or is owed. Read-only."""
+        return await scope.query_balance(party_query, role)
+
+    async def query_stock(farmer_query: str | None = None, crop: str | None = None) -> dict:
+        """Stock on hand in open lots. Read-only."""
+        return await scope.query_stock(farmer_query, crop)
+
+    async def query_today_sales() -> dict:
+        """Today's confirmed sales count and total. Read-only."""
+        return await scope.query_today_sales()
+
+    return [
+        find_parties,
+        find_open_lots,
+        propose_party,
+        propose_arrival,
+        propose_additional_arrival,
+        propose_sale,
+        propose_collection,
+        propose_payout,
+        propose_advance,
+        propose_cost_payment,
+        propose_settlement,
+        propose_return,
+        propose_carry,
+        propose_lot_close,
+        propose_opening_balance,
+        propose_party_merge,
+        propose_correction,
+        answer_transport,
+        issue_statement,
+        request_day_close,
+        query_balance,
+        query_stock,
+        query_today_sales,
+        patch_draft,
+        cancel_draft,
+        ask_clarification,
+    ]
 
 
 _ADK_SCOPE: ContextVar[tuple[str, str] | None] = ContextVar("adk_scope", default=None)

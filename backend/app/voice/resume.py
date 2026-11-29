@@ -23,9 +23,14 @@ from app.voice.replies import drafts_ready_text
 JOB_KIND = "voice_resume"
 
 
+DOC_JOB_KIND = "voice_issue_document"
+
+
 async def on_receipt(conn: AsyncConnection, workspace_id: UUID, payload: dict[str, Any]) -> None:
-    """Receipt outbox hook (runs in the outbox job's workspace transaction)."""
-    if payload.get("kind") != "party_create" or not payload.get("receipt_id"):
+    """Receipt outbox hook (runs in the outbox job's workspace transaction). Enqueues follow-up work only when a
+    voice turn is actually waiting on this confirmed draft."""
+    kind = payload.get("kind")
+    if kind not in ("party_create", "settlement") or not payload.get("receipt_id"):
         return
     rec = await fetch_one(
         conn,
@@ -35,12 +40,15 @@ async def on_receipt(conn: AsyncConnection, workspace_id: UUID, payload: dict[st
     )
     if rec is None or rec["created_by"] is None:
         return
+    table, column, job_kind, prefix = (
+        ("voice_pending_sale", "party_draft_id", JOB_KIND, "voice-resume")
+        if kind == "party_create"
+        else ("voice_pending_document", "settlement_draft_id", DOC_JOB_KIND, "voice-document")
+    )
     # Look only under the draft creator's own actor scope (server-derived), then drop it again.
     await set_local(conn, "app.user_id", str(rec["created_by"]))
     waiting = await fetch_one(
-        conn,
-        "SELECT 1 AS ok FROM voice_pending_sale WHERE party_draft_id = :d AND state = 'waiting' LIMIT 1",
-        {"d": rec["draft_id"]},
+        conn, f"SELECT 1 AS ok FROM {table} WHERE {column} = :d AND state = 'waiting' LIMIT 1", {"d": rec["draft_id"]}
     )
     await set_local(conn, "app.user_id", "")
     if waiting is None:
@@ -55,11 +63,81 @@ async def on_receipt(conn: AsyncConnection, workspace_id: UUID, payload: dict[st
         {
             "id": uuid.uuid4(),
             "ws": workspace_id,
-            "kind": JOB_KIND,
+            "kind": job_kind,
             "payload": jsonb({"receipt_id": payload["receipt_id"]}),
-            "key": f"voice-resume:{payload['receipt_id']}",
+            "key": f"{prefix}:{payload['receipt_id']}",
         },
     )
+
+
+async def issue_pending_documents(engine: AsyncEngine, settings: Settings, job: dict[str, Any]) -> None:
+    """After a settlement confirmed from a 'patti banao' note, issue the patti (rendering never posts money)."""
+    from app.artifacts import build_artifact_store
+    from app.documents import service as documents
+
+    ws = job["workspace_id"]
+    async with scoped_transaction(engine, workspace_id=ws, user_id=None) as conn:
+        rec = await fetch_one(
+            conn,
+            "SELECT r.draft_id, d.created_by FROM confirmation_receipt r JOIN draft d ON d.id = r.draft_id "
+            "WHERE r.id = :id",
+            {"id": UUID(job["payload"]["receipt_id"])},
+        )
+    if rec is None or rec["created_by"] is None:
+        return
+    uid = rec["created_by"]
+    async with scoped_transaction(engine, workspace_id=ws, user_id=uid) as conn:
+        pending = await fetch_all(
+            conn,
+            "SELECT p.*, s.actor_is_sample FROM voice_pending_document p "
+            "JOIN source_message s ON s.id = p.source_message_id "
+            "WHERE p.settlement_draft_id = :d AND p.state = 'waiting' ORDER BY p.created_at",
+            {"d": rec["draft_id"]},
+        )
+    for row in pending:
+        actor = Actor(uid, UUID(int=0), row["actor_is_sample"], None, None, None)
+        doc, error = None, None
+        try:
+            doc, _ = await documents.issue_statement(engine, build_artifact_store(settings), actor, ws, row["request"])
+        except AppError as exc:
+            if exc.status in (403, 404):
+                raise
+            error = exc.message
+        async with scoped_transaction(engine, workspace_id=ws, user_id=uid) as conn:
+            await execute(
+                conn,
+                "UPDATE voice_pending_document SET state = :state, document_id = :doc, error_message = :err, "
+                "updated_at = now() WHERE id = :id AND state = 'waiting'",
+                {
+                    "state": "issued" if doc else "failed",
+                    "doc": UUID(doc["id"]) if doc else None,
+                    "err": error,
+                    "id": row["id"],
+                },
+            )
+            if doc is None:
+                text = f"The settlement is saved, but the patti could not be issued: {error}"
+            else:
+                label = {"lot_patti": "Lot patti", "farmer_daily_patti": "Farmer daily patti"}.get(doc["type"], "Patti")
+                text = f"Settlement confirmed. {label} ready: {doc['serial']} (revision {doc['revision']})."
+                brief = {k: doc.get(k) for k in ("id", "serial", "type", "revision", "language")}
+                await execute(
+                    conn,
+                    "UPDATE source_message SET interpretation = jsonb_set(coalesce(interpretation, '{}'::jsonb), "
+                    "'{documents}', coalesce(interpretation->'documents', '[]'::jsonb) || CAST(:doc AS jsonb)), "
+                    "updated_at = now() WHERE id = :id",
+                    {"doc": jsonb([brief]), "id": row["source_message_id"]},
+                )
+            await add_event(
+                conn,
+                ws,
+                row["conversation_id"],
+                uid,
+                "assistant",
+                {"text": text, "generated": "server"},
+                source_id=row["source_message_id"],
+                logical_key=f"patti:{row['id']}",
+            )
 
 
 async def resume_pending_sales(engine: AsyncEngine, settings: Settings, job: dict[str, Any]) -> None:
@@ -91,13 +169,23 @@ async def resume_pending_sales(engine: AsyncEngine, settings: Settings, job: dic
 
 
 async def _resume_one(engine: AsyncEngine, ws: UUID, actor: Actor, row: dict[str, Any], party_id: str) -> None:
-    raw = {**row["sale_fields"], "buyer_id": party_id}
+    kind, field = row["draft_kind"], row["party_field"]
+    raw = {**row["sale_fields"], field: party_id}
     async with scoped_transaction(engine, workspace_id=ws, user_id=actor.user_id) as conn:
         existing = await fetch_one(
             conn,
-            "SELECT id FROM draft WHERE created_by = :uid AND kind = 'sale' "
-            "AND payload->>'source_message_id' = :src AND payload->>'buyer_id' = :buyer",
-            {"uid": actor.user_id, "src": str(row["source_message_id"]), "buyer": party_id},
+            "SELECT d.id FROM draft d WHERE d.created_by = :uid AND d.kind = :kind "
+            "AND d.payload->>:field = :party AND d.created_at >= :since "
+            "AND NOT EXISTS (SELECT 1 FROM voice_pending_sale v WHERE v.sale_draft_id = d.id AND v.id <> :row) "
+            "ORDER BY d.created_at LIMIT 1",
+            {
+                "uid": actor.user_id,
+                "kind": kind,
+                "field": field,
+                "party": party_id,
+                "since": row["created_at"],
+                "row": row["id"],
+            },
         )
     draft: dict[str, Any] | None = None
     error: str | None = None
@@ -105,7 +193,7 @@ async def _resume_one(engine: AsyncEngine, ws: UUID, actor: Actor, row: dict[str
         draft = await drafts.get_draft(engine, actor, existing["id"], ws)
     else:
         try:
-            draft = await drafts.create_draft(engine, actor, ws, "sale", raw)
+            draft = await drafts.create_draft(engine, actor, ws, kind, raw)
         except AppError as exc:
             if exc.status in (403, 404):
                 raise
@@ -141,8 +229,12 @@ async def _resume_one(engine: AsyncEngine, ws: UUID, actor: Actor, row: dict[str
         await execute(
             conn,
             "UPDATE source_message SET draft_ids = CASE WHEN CAST(:d AS uuid) = ANY(draft_ids) THEN draft_ids "
-            "ELSE array_append(draft_ids, CAST(:d AS uuid)) END, updated_at = now() WHERE id = :id",
-            {"d": draft["id"], "id": row["source_message_id"]},
+            "ELSE array_append(draft_ids, CAST(:d AS uuid)) END, "
+            "interpretation = CASE WHEN interpretation ? 'parked' THEN jsonb_set(interpretation, '{parked}', "
+            "  (SELECT coalesce(jsonb_agg(x), '[]'::jsonb) FROM jsonb_array_elements(interpretation->'parked') x "
+            "   WHERE x->>'waiting_for_draft_id' IS DISTINCT FROM :party_draft)) ELSE interpretation END, "
+            "updated_at = now() WHERE id = :id",
+            {"d": draft["id"], "id": row["source_message_id"], "party_draft": str(row["party_draft_id"])},
         )
         await add_event(
             conn,
@@ -166,7 +258,7 @@ async def _resume_one(engine: AsyncEngine, ws: UUID, actor: Actor, row: dict[str
             row["conversation_id"],
             actor.user_id,
             "assistant",
-            {"text": "New buyer confirmed. " + drafts_ready_text([draft]), "generated": "server"},
+            {"text": "New party confirmed. " + drafts_ready_text([draft]), "generated": "server"},
             source_id=row["source_message_id"],
             logical_key=f"resume:{row['id']}",
         )

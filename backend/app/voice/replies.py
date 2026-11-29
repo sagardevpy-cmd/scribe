@@ -30,9 +30,45 @@ def guard_question(text: str | None, fallback: str) -> str:
     return text.strip()
 
 
+def describe_proposal(kind: str, fields: dict[str, Any]) -> str:
+    """Server text for a proposal not yet drafted (e.g. waiting for a new party)."""
+    if kind == "lot_intake":
+        return (
+            (
+                f"Arrival {fields.get('quantity', '?')} {fields.get('unit', '')} {fields.get('crop', '')} "
+                f"from {fields.get('party_name', '')}"
+            )
+            .replace("  ", " ")
+            .strip()
+        )
+    if kind in ("payout", "advance", "collection", "opening_balance"):
+        amount = fields.get("amount_paise")
+        money = rupees(int(amount)) if amount else "?"
+        return f"{kind.replace('_', ' ').capitalize()} {money} for {fields.get('party_name', '')}".strip()
+    return kind.replace("_", " ").capitalize()
+
+
 def _draft_line(draft: dict[str, Any]) -> str:
     pv = draft.get("preview") or {}
     pl = draft.get("payload") or {}
+    if draft.get("kind") == "amendment":
+        ref = re.search(r"R-\d+", str(pv.get("summary") or ""))
+        target = ref.group(0) if ref else "the saved record"
+        replacement = pl.get("replacement") or {}
+        labels = {"quantity": "quantity", "rate_rupees": "rate ₹", "amount_paise": "amount"}
+        changes = ", ".join(
+            f"{labels.get(k, k.replace('_', ' '))} {rupees(int(v)) if k.endswith('_paise') else v}"
+            for k, v in replacement.items()
+        )
+        if pl.get("action") == "reverse" or not changes:
+            return f"Cancel saved record {target}"
+        return f"Correction to {target}: {changes}"
+    if draft.get("kind") == "lot_intake":
+        farmer = (pv.get("farmer") or {}).get("display_name") or ""
+        line = f"Arrival {pl.get('quantity')} {pl.get('unit')} {pl.get('crop')} from {farmer}".strip()
+        if pv.get("proposed_lot_ref"):
+            line += f" (lot {pv['proposed_lot_ref']})"
+        return line
     if draft.get("kind") == "sale":
         crop = (pv.get("lot") or {}).get("crop") or ""
         buyer = (pv.get("buyer") or {}).get("display_name") or ""

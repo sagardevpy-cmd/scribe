@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from "react";
-import { Amount, Button, Card, TextField } from "../../components/ui";
-import { formatQuantity, validateQuantity, isUnit } from "../../lib/decimal";
+import { Button, Card } from "../../components/ui";
+import { formatQuantity } from "../../lib/decimal";
 import { formatDate } from "../../lib/format";
 import { formatPaise } from "../../lib/money";
 import { str } from "../../lib/payload";
 import type { ExtensionProps } from "../sales/SaleDraftCard";
-import { BeforeAfter, LotLine, PaiseRows, PartyBlock } from "../sales/previewKit";
+import { BeforeAfter, LotLine, PaiseRows, PartyBlock, SafeAmount } from "../sales/previewKit";
 import { arr, obj, paise, pv } from "../sales/previewData";
 
 export function SettlementDraftCard({ draft, busy, disabled, onPatch }: ExtensionProps) {
@@ -52,7 +52,7 @@ export function SettlementDraftCard({ draft, busy, disabled, onPatch }: Extensio
         />
         {paise(p["farmer_payable_before_paise"]) || paise(p["farmer_payable_after_paise"]) ? (
           <div className="mt-3">
-            <BeforeAfter label="Owed to farmer" testId="settlement-payable" before={<Amount paise={paise(p["farmer_payable_before_paise"])} />} after={<Amount paise={paise(p["farmer_payable_after_paise"])} />} />
+            <BeforeAfter label="Owed to farmer" testId="settlement-payable" before={<SafeAmount k="farmer_payable_before_paise" value={paise(p["farmer_payable_before_paise"])} />} after={<SafeAmount k="farmer_payable_after_paise" value={paise(p["farmer_payable_after_paise"])} />} />
           </div>
         ) : null}
         {sales.length ? (
@@ -103,19 +103,9 @@ export function SettlementDraftCard({ draft, busy, disabled, onPatch }: Extensio
   );
 }
 
-export function ReturnDraftCard({ draft, busy, disabled, onPatch }: ExtensionProps) {
+export function ReturnDraftCard({ draft }: ExtensionProps) {
   const p = draft.preview;
-  const open = draft.status === "awaiting_confirmation" || draft.status === "blocked";
   const unit = str(pv(draft, "unit")) ?? str(obj(p["lot"])?.["unit"]);
-  const [value, setValue] = useState(str(draft.payload["quantity"]) ?? "");
-  const [error, setError] = useState<string | undefined>();
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const q = unit && isUnit(unit) ? validateQuantity(value, unit) : value.trim() ? { ok: true as const, value: value.trim() } : { ok: false as const, error: "Enter the quantity." };
-    if (!q.ok) return setError(q.error);
-    setError(undefined);
-    onPatch({ quantity: q.value });
-  };
   return (
     <>
       <Card labelledBy="return-title">
@@ -130,19 +120,6 @@ export function ReturnDraftCard({ draft, busy, disabled, onPatch }: ExtensionPro
         </div>
         <p className="mt-2 text-sm text-stone-700">A return is not a sale: no money is recorded.</p>
       </Card>
-      {open ? (
-        <Card labelledBy="return-edit-title">
-          <h2 id="return-edit-title" className="text-lg font-bold">
-            Change the quantity
-          </h2>
-          <form onSubmit={submit} noValidate className="mt-2 flex flex-col gap-3">
-            <TextField id="edit-return-qty" label="Quantity returned" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} error={error} />
-            <Button type="submit" variant="secondary" loading={busy} loadingText="Updating…" disabled={disabled}>
-              Update preview
-            </Button>
-          </form>
-        </Card>
-      ) : null}
     </>
   );
 }

@@ -8,6 +8,7 @@ TABLE_GRANTS: dict[str, tuple[str, ...]] = {
     "transcript": ("SELECT", "INSERT"),
     "conversation_event": ("SELECT", "INSERT"),
     "voice_pending_sale": ("SELECT", "INSERT", "UPDATE"),
+    "voice_pending_document": ("SELECT", "INSERT", "UPDATE"),
 }
 
 SCHEMA_GRANTS: dict[str, tuple[str, ...]] = {"adk": ("SELECT", "INSERT", "UPDATE", "DELETE")}

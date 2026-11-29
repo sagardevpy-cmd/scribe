@@ -35,6 +35,11 @@ const PATHS = {
   cloudOff: "M2 2l20 20M5.8 5.8A7 7 0 0 0 7 19h10a5 5 0 0 0 2.6-.7M10 5.2A7 7 0 0 1 18.4 10h.1A4.5 4.5 0 0 1 22 15.5",
   search: "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3",
   logout: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",
+  cart: "M3 4h2l2.4 11h11.2L21 8H6.2M9 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM18 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
+  undo: "M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3",
+  forward: "M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3",
+  receipt: "M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6M9 16h3",
+  userPlus: "M15 21v-1a6 6 0 0 0-12 0v1M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6",
 } as const;
 
 export type IconName = keyof typeof PATHS;

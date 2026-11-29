@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ApiError, isApiError } from "../../api/client";
 import { api, queryKeys } from "../../api/endpoints";
@@ -14,10 +14,9 @@ import {
   WarningsList,
 } from "../../components/draft/PreviewParts";
 import { ReceiptView } from "../../components/draft/ReceiptView";
-import { Alert, Button, Card, Loading, PageTitle, TextField } from "../../components/ui";
+import { Alert, Button, Card, Loading, PageTitle } from "../../components/ui";
 import { fieldLabel, formatTime, minutesUntil } from "../../lib/format";
 import { idempotencyKeyFor } from "../../lib/idempotency";
-import { rupeesToPaise } from "../../lib/money";
 import { useWorkspace } from "../../state/workspace";
 import { DraftExtension, ReceiptExtras } from "../../features/sales/draftExtensions";
 import { EXTENSION_TITLES, hasDraftExtension } from "../../features/sales/draftKinds";
@@ -132,6 +131,8 @@ function DraftView({ draft, refetch }: { draft: Draft; refetch: () => void }) {
   const setDraft = (d: Draft) => queryClient.setQueryData(key, d);
   const invalidateRecords = () =>
     Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["workspace", draft.workspace_id] }),
+      queryClient.invalidateQueries({ queryKey: ["views", draft.workspace_id] }),
       queryClient.invalidateQueries({ queryKey: queryKeys.lotsAll(draft.workspace_id) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.partiesAll(draft.workspace_id) }),
       queryClient.invalidateQueries({ queryKey: ["workspace", draft.workspace_id, "lot"] }),
@@ -304,9 +305,7 @@ function DraftView({ draft, refetch }: { draft: Draft; refetch: () => void }) {
       <EffectsList effects={draft.preview.effects ?? []} />
       <WarningsList warnings={draft.preview.warnings ?? []} />
 
-      {open && missing.length > 0 && !needsChoice && !hasDraftExtension(draft.kind) ? (
-        <MissingFields draft={draft} busy={patch.isPending} disabled={mismatch || expired} onPatch={(c) => patch.mutate(c)} />
-      ) : null}
+      {open && !needsChoice ? <VoiceCorrectionHint missing={missing} /> : null}
 
       {draft.kind !== "party_create" ? <JournalTable lines={draft.preview.journal_lines ?? []} /> : null}
 
@@ -405,82 +404,26 @@ function CandidateChooser({
   );
 }
 
-const MONEY_FIELDS = new Set(["transport_paise", "labour_flat_paise", "amount_paise", "advance_context.amount_paise"]);
-const POSITIVE_MONEY = new Set(["amount_paise", "advance_context.amount_paise"]);
-const TEXT_FIELDS = new Set(["locality", "description", "quantity", "crop", "source_note"]);
-
-function MissingFields({ draft, busy, disabled, onPatch }: { draft: Draft; busy: boolean; disabled: boolean; onPatch: (changes: Record<string, unknown>) => void }) {
-  const missing = draft.preview.missing_fields;
-  const editable = missing.filter((f) => MONEY_FIELDS.has(f) || TEXT_FIELDS.has(f));
-  const other = missing.filter((f) => !editable.includes(f));
-  const showDescription = draft.kind === "party_create" && missing.includes("locality") && !missing.includes("description");
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [errors, setErrors] = useState<Record<string, string>>({});
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    const changes: Record<string, unknown> = {};
-    const errs: Record<string, string> = {};
-    for (const field of editable) {
-      const raw = (values[field] ?? "").trim();
-      if (MONEY_FIELDS.has(field)) {
-        const r = rupeesToPaise(raw, { allowZero: !POSITIVE_MONEY.has(field) });
-        if (!r.ok) errs[field] = r.error;
-        else if (field === "advance_context.amount_paise") changes["advance_context"] = { kind: "new_cash", amount_paise: r.paise };
-        else changes[field] = r.paise;
-      } else if (raw) changes[field] = raw;
-      else if (!(field === "locality" && showDescription && (values["description"] ?? "").trim())) errs[field] = `Enter the ${fieldLabel(field).toLowerCase()}.`;
-    }
-    if (showDescription && (values["description"] ?? "").trim()) changes["description"] = (values["description"] ?? "").trim();
-    setErrors(errs);
-    if (Object.keys(errs).length === 0) onPatch(changes);
-  }
-
+function VoiceCorrectionHint({ missing }: { missing: string[] }) {
+  const ws = useWorkspace();
   return (
-    <Card className="border-2 border-amber-500" labelledBy="missing-title">
-      <h2 id="missing-title" className="text-lg font-bold">
-        A few details are missing
+    <Card className={missing.length ? "border-2 border-amber-500" : ""} labelledBy="voice-fix-title">
+      <h2 id="voice-fix-title" className="text-lg font-bold">
+        {missing.length ? "A few details are missing" : "Need a change?"}
       </h2>
-      <ul className="mt-1 list-disc pl-5" data-testid="missing-fields">
-        {missing.map((f) => (
-          <li key={f}>{fieldLabel(f)}</li>
-        ))}
-      </ul>
-      {draft.kind === "party_create" && missing.includes("locality") ? (
-        <p className="mt-2 text-stone-700">Add a village/locality or a short description so this person can be told apart from others with the same name.</p>
-      ) : null}
-      {editable.length > 0 ? (
-        <form onSubmit={submit} noValidate className="mt-3 flex flex-col gap-3">
-          {editable.map((f) => (
-            <TextField
-              key={f}
-              id={`missing-${f.replace(/\./g, "-")}`}
-              label={fieldLabel(f)}
-              prefix={MONEY_FIELDS.has(f) ? "₹" : undefined}
-              inputMode={MONEY_FIELDS.has(f) || f === "quantity" ? "decimal" : undefined}
-              hint={MONEY_FIELDS.has(f) && !POSITIVE_MONEY.has(f) ? "Enter 0 if there is no charge." : undefined}
-              value={values[f] ?? ""}
-              onChange={(e) => setValues((v) => ({ ...v, [f]: e.target.value }))}
-              error={errors[f]}
-            />
+      {missing.length ? (
+        <ul className="mt-1 list-disc pl-5" data-testid="missing-fields">
+          {missing.map((f) => (
+            <li key={f}>{fieldLabel(f)}</li>
           ))}
-          {showDescription ? (
-            <TextField
-              id="missing-description"
-              label="Or a distinguishing description"
-              optional
-              value={values["description"] ?? ""}
-              onChange={(e) => setValues((v) => ({ ...v, description: e.target.value }))}
-            />
-          ) : null}
-          <Button type="submit" variant="secondary" loading={busy} loadingText="Updating…" disabled={disabled}>
-            Update preview
-          </Button>
-        </form>
+        </ul>
       ) : null}
-      {other.length > 0 ? (
-        <p className="mt-3 text-stone-700">These details cannot be added here. Cancel this draft and start again with them.</p>
-      ) : null}
+      <p className="mt-2 text-stone-700" data-testid="voice-correction-hint">
+        Say a correction in the assistant, e.g. “rate teen sau tees”. A changed draft gets a new version to confirm.
+      </p>
+      <Link to={ws.path("assistant")} className="mt-1 inline-flex min-h-11 items-center font-semibold text-brand-900 underline underline-offset-4">
+        Open the assistant
+      </Link>
     </Card>
   );
 }

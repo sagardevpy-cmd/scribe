@@ -96,3 +96,113 @@ async def test_live_audio_end_to_end_sale_draft(owner: ApiClient, app: Any, mark
     assert st["transcript"]["text"] and st["stage"] == "drafted", st
     draft = (await owner.get(f"/api/drafts/{st['draft_ids'][0]}")).json()
     assert (draft["payload"]["quantity"], draft["payload"]["rate_rupees"]) == ("12", "340.00")
+
+
+@needs_gemini
+async def test_live_adk_gemini_users_hindi_three_farmers(owner: ApiClient, app: Any, farmer: dict) -> None:
+    from tests.test_voice_d40 import USER_SENTENCE
+
+    interp = AdkGeminiInterpreter(GEMINI, APP_URL)
+    try:
+        receipt = await send_text(owner, USER_SENTENCE, "req-live-d40-1")
+        await drain_live(app, Providers(stt=None, interpreter=interp, ffmpeg=find_ffmpeg()))
+    finally:
+        await interp.aclose()
+    st = await status(owner, receipt)
+    row = superuser_sql("SELECT interpretation FROM source_message WHERE id = %s", (receipt["source_id"],))[0][0]
+    print(f"gemini d40 tools={row['raw']['tool_calls']} reply={st['reply']!r}")
+    kinds = sorted(d["kind"] for d in st["drafts"])
+    parked = superuser_sql("SELECT draft_kind FROM voice_pending_sale")
+    # Ramesh exists: his arrival is drafted; Vighnesh and Ganesh get party drafts with parked arrivals
+    assert kinds.count("party_create") == 2 and kinds.count("lot_intake") == 1, (kinds, st["reply"])
+    assert parked == [("lot_intake",), ("lot_intake",)]
+    assert "could not find" not in st["reply"]
+
+
+@needs_gemini
+async def test_live_adk_gemini_hindi_correction_of_saved_sale(owner: ApiClient, app: Any, market: dict) -> None:  # noqa: F811
+    from tests.test_voice_d40 import CORRECTION_SENTENCE, _saved_sale
+
+    vig = await owner.create_party("Vighnesh", ["farmer"], locality="Narela")
+    suresh = await owner.create_party("Suresh Traders", ["buyer"], locality="Azadpur")
+    vig_lot = await owner.create_lot(vig["id"])
+    target = await _saved_sale(owner, vig_lot["id"], suresh["id"], "10")
+    await _saved_sale(owner, market["lot"]["id"], market["buyer"]["id"], "10")
+    interp = AdkGeminiInterpreter(GEMINI, APP_URL)
+    try:
+        receipt = await send_text(owner, CORRECTION_SENTENCE, "req-live-corr-1")
+        await drain_live(app, Providers(stt=None, interpreter=interp, ffmpeg=find_ffmpeg()))
+    finally:
+        await interp.aclose()
+    st = await status(owner, receipt)
+    row = superuser_sql("SELECT interpretation FROM source_message WHERE id = %s", (receipt["source_id"],))[0][0]
+    print(f"gemini correction tools={row['raw']['tool_calls']} reply={st['reply']!r}")
+    assert [d["kind"] for d in st["drafts"]] == ["amendment"], st["reply"]
+    amend = (await owner.get(f"/api/drafts/{st['drafts'][0]['id']}")).json()
+    assert amend["payload"]["target_id"] == target["id"]
+    assert amend["payload"]["replacement"]["quantity"] == "8"
+
+
+async def _live_turn(owner: ApiClient, app: Any, text: str, crid: str) -> dict:
+    interp = AdkGeminiInterpreter(GEMINI, APP_URL)
+    try:
+        receipt = await send_text(owner, text, crid)
+        await drain_live(app, Providers(stt=None, interpreter=interp, ffmpeg=find_ffmpeg()))
+    finally:
+        await interp.aclose()
+    st = await status(owner, receipt)
+    row = superuser_sql("SELECT interpretation FROM source_message WHERE id = %s", (receipt["source_id"],))[0][0]
+    print(f"gemini [{text[:30]}] tools={(row or {}).get('raw', {}).get('tool_calls')} reply={st['reply']!r}")
+    return st
+
+
+@needs_gemini
+async def test_live_three_farmers_then_sab_ka_zero_makes_all_lots_ready(
+    owner: ApiClient, app: Any, farmer: dict
+) -> None:
+    from tests.test_voice_d40 import USER_SENTENCE
+
+    first = await _live_turn(owner, app, USER_SENTENCE, "req-live-trans-1")
+    assert "Transport charge for" in first["reply"] and first["reply"].count("Transport charge for") == 1
+    answer = await _live_turn(owner, app, "sab ka transport 0 hai", "req-live-trans-2")
+    assert "answer_transport" not in answer["reply"]
+    for d in first["drafts"]:
+        if d["kind"] == "party_create":
+            draft = (await owner.get(f"/api/drafts/{d['id']}")).json()
+            assert (await owner.confirm(draft)).status_code == 200
+    await drain_live(app, Providers(stt=None, interpreter=None, ffmpeg=find_ffmpeg()))
+    lots = superuser_sql(
+        "SELECT status, payload->>'transport_paise' FROM draft WHERE kind = 'lot_intake' ORDER BY created_at"
+    )
+    assert len(lots) == 3 and all(lot == ("awaiting_confirmation", "0") for lot in lots), lots
+
+
+@needs_gemini
+async def test_live_party_merge_by_voice(owner: ApiClient, app: Any, farmer: dict) -> None:
+    dup = await owner.create_party("Ramesh Kumar", ["farmer"], locality="Baldi")
+    st = await _live_turn(owner, app, "Ramesh aur Ramesh Kumar ek hi aadmi hain, merge karo", "req-live-merge-1")
+    kinds = [d["kind"] for d in st["drafts"]]
+    if kinds != ["party_merge"]:
+        # which record to keep may be asked first; answering keeps the voice-only flow
+        assert st["stage"] == "clarification", st["reply"]
+        st = await _live_turn(owner, app, "Ramesh ko rakho, Ramesh Kumar ko usme merge karo", "req-live-merge-2")
+        kinds = [d["kind"] for d in st["drafts"]]
+    assert kinds == ["party_merge"], st["reply"]
+    draft = (await owner.get(f"/api/drafts/{st['drafts'][0]['id']}")).json()
+    assert {draft["payload"]["source_party_id"], draft["payload"]["target_party_id"]} == {dup["id"], farmer["id"]}
+
+
+@needs_gemini
+async def test_live_today_sales_after_amendment(owner: ApiClient, app: Any, market: dict) -> None:  # noqa: F811
+    from tests.test_voice_d40 import _saved_sale
+
+    first = await _saved_sale(owner, market["lot"]["id"], market["buyer"]["id"], "10")
+    await _saved_sale(owner, market["lot"]["id"], market["buyer"]["id"], "5")
+    r = await owner.post(
+        "/api/amendments/drafts",
+        {"target_id": first["id"], "action": "replace", "replacement": {"quantity": "8"}, "reason": "Weighed again"},
+    )
+    assert r.status_code == 201, r.text
+    assert (await owner.confirm(r.json())).status_code == 200
+    st = await _live_turn(owner, app, "aaj ki total bikri kitni hui?", "req-live-today-1")
+    assert st["stage"] == "answered" and "Today's confirmed sales: 2, total ₹3,900.00." in st["reply"], st["reply"]

@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.context import workspace_transaction
 from app.db import fetch_all, fetch_one
-from app.domain.values import iso_z
+from app.domain.values import iso_z, utcnow
 from app.errors import not_found, validation
 from app.identity import Actor
 
@@ -18,7 +18,7 @@ EVENT_PAGE = 100
 
 def _reply(src: dict[str, Any]) -> str | None:
     """Server-generated assistant text only (never raw model output)."""
-    if src["stage"] == "drafted":
+    if src["stage"] in ("drafted", "answered"):
         return (src["interpretation"] or {}).get("assistant_text")
     if src["clarification"]:
         return src["clarification"].get("question")
@@ -66,7 +66,31 @@ async def job_status(engine: AsyncEngine, actor: Actor, workspace_id: UUID, job_
             raise not_found("Job")
         job = await fetch_one(conn, "SELECT attempts, next_attempt_at, state FROM job WHERE id = :id", {"id": job_id})
         transcript = await fetch_one(conn, "SELECT * FROM transcript WHERE source_message_id = :id", {"id": src["id"]})
-        return _status(src, job, transcript)
+        rows = await fetch_all(
+            conn,
+            "SELECT id, kind, status, revision, preview->>'summary' AS summary, expires_at FROM draft "
+            "WHERE id = ANY(:ids)",
+            {"ids": list(src["draft_ids"] or [])},
+        )
+        out = _status(src, job, transcript)
+        interp = src["interpretation"] or {}
+        out["parked"] = interp.get("parked") or []
+        out["documents"] = interp.get("documents") or []
+        by_id = {r["id"]: r for r in rows}
+        out["drafts"] = [
+            {
+                "id": str(r["id"]),
+                "kind": r["kind"],
+                "status": "expired"
+                if r["status"] in ("awaiting_confirmation", "blocked") and r["expires_at"] <= utcnow()
+                else r["status"],
+                "revision": r["revision"],
+                "summary": r["summary"],
+            }
+            for d in src["draft_ids"] or []
+            if (r := by_id.get(d)) is not None
+        ]
+        return out
 
 
 async def current_conversation(engine: AsyncEngine, actor: Actor, workspace_id: UUID) -> dict[str, Any]:

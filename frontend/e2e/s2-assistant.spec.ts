@@ -13,7 +13,7 @@ test("typed Hinglish sale reaches a draft or a clarification (live model)", asyn
   await createLot(page, ws);
 
   await page.getByTestId("home-speak").click();
-  await expect(page.getByRole("heading", { level: 1, name: "Speak a sale" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Speak" })).toBeVisible();
   await page.getByLabel("What happened?").fill(GOLDEN);
   await page.getByRole("button", { name: "Send", exact: true }).click();
 
@@ -24,8 +24,9 @@ test("typed Hinglish sale reaches a draft or a clarification (live model)", asyn
   await expect(outcome.first()).toBeVisible({ timeout: 120_000 });
   test.info().annotations.push({ type: "outcome", description: (await outcome.first().innerText()).slice(0, 300) });
   if (await page.getByTestId("job-draft").count()) {
-    await expect(page.getByTestId("job-draft").first()).toContainText("not saved");
-    await page.getByRole("link", { name: "Review and confirm" }).first().click();
+    await expect(page.getByTestId("job-draft").first()).toContainText(/not saved/i);
+    await expect(page.getByTestId("job-draft").first().getByTestId("draft-confirm")).toBeVisible();
+    await page.getByRole("link", { name: "Open details" }).first().click();
     await expect(page.getByTestId("draft-status")).toContainText("not saved");
   }
 });

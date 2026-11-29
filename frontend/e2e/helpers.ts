@@ -30,15 +30,32 @@ export interface FarmerInput {
   phone?: string;
 }
 
+/**
+ * D40: there is no party form in the UI any more. Tests create the same draft the voice pipeline would,
+ * through the shared draft API, then review/confirm it on the draft page like a user would.
+ */
 export async function startFarmerDraft(page: Page, workspaceId: string, farmer: FarmerInput): Promise<void> {
-  await page.goto(`/w/${workspaceId}/parties/new?role=farmer`);
-  await page.getByLabel("Name", { exact: true }).fill(farmer.name);
-  if (farmer.script) await page.getByLabel(/Name in their own script/).fill(farmer.script);
-  await expect(page.getByRole("checkbox", { name: /Farmer/ })).toBeChecked();
-  if (farmer.locality) await page.getByLabel(/Village or locality/).fill(farmer.locality);
-  if (farmer.phone) await page.getByLabel(/^Phone/).fill(farmer.phone);
-  await page.getByRole("button", { name: "Preview" }).click();
-  await page.waitForURL(/\/drafts\//);
+  const draftId = await page.evaluate(
+    async ({ ws, farmer }) => {
+      const read = () => document.cookie.split("; ").find((c) => c.startsWith("ts_csrf="))?.split("=")[1];
+      if (!read()) await fetch("/api/config", { credentials: "include" });
+      const body: Record<string, unknown> = { display_name: farmer.name, roles: ["farmer"] };
+      if (farmer.script) body["original_script_name"] = farmer.script;
+      if (farmer.locality) body["locality"] = farmer.locality;
+      if (farmer.phone) body["phone"] = farmer.phone;
+      const res = await fetch("/api/parties/drafts", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", "X-Workspace-Id": ws, "X-CSRF-Token": decodeURIComponent(read() ?? "") },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(`party draft failed: ${res.status} ${await res.text()}`);
+      return ((await res.json()) as { id: string }).id;
+    },
+    { ws: workspaceId, farmer },
+  );
+  await page.goto(`/w/${workspaceId}/drafts/${draftId}`);
+  await expect(page.getByTestId("draft-status")).toBeVisible();
 }
 
 export async function confirmDraft(page: Page): Promise<void> {

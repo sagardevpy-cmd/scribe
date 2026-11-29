@@ -71,8 +71,8 @@ test("WEB-17: microphone track is released when leaving the screen mid-recording
   const ws = await openSample(page);
   await page.goto(`/w/${ws}/assistant`);
   await startRecording(page);
-  await page.getByRole("link", { name: "Home" }).filter({ visible: true }).first().click();
-  await expect(page.getByTestId("home-speak")).toBeVisible();
+  await page.getByRole("link", { name: "Today" }).filter({ visible: true }).first().click();
+  await page.waitForURL(new RegExp(`/w/${ws}$`));
   await expect.poll(() => trackStates(page)).toEqual(["ended"]);
 });
 

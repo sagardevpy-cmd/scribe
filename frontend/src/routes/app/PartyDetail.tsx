@@ -1,108 +1,33 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router";
 import { isApiError } from "../../api/client";
 import { api, queryKeys } from "../../api/endpoints";
 import type { Party, PartyBalances, PartyBalanceSet } from "../../api/types";
+import { netToUs } from "../../components/app/balance";
+import { LenaDenaAmount } from "../../components/app/LenaDenaAmount";
 import { PartyIdentity } from "../../components/draft/PreviewParts";
-import { Alert, BalanceAmount, Button, Card, KeyValues, LinkButton, Loading, PageTitle } from "../../components/ui";
+import { Alert, BalanceAmount, KeyValues, Loading, PageHeader, Skeleton } from "../../components/ui";
+import { PartyLedger } from "../../features/payments/PartyLedger";
+import { SpeakEntry } from "../../features/views/parts";
+import { RecordHistory } from "../../features/views/RecordHistory";
 import { useParty } from "../../state/queries";
 import { useWorkspace } from "../../state/workspace";
-import { PartyLedger } from "../../features/payments/PartyLedger";
 
 export function PartyDetail() {
   const { partyId = "" } = useParams();
   const ws = useWorkspace();
   const party = useParty(ws.workspaceId, partyId);
 
-  if (party.isPending) return <Loading label="Loading party…" />;
+  if (party.isPending) return <Loading label="Loading…" />;
   if (party.isError) {
     return (
       <>
-        <PageTitle>Party</PageTitle>
-        <Alert tone="error">{isApiError(party.error, "not_found") ? "This party does not exist in this business." : party.error.message}</Alert>
+        <PageHeader title="Farmer or buyer" back={{ to: ws.path("parties"), label: "Farmers & Buyers" }} />
+        <Alert tone="error">{isApiError(party.error, "not_found") ? "This person does not exist in this business." : party.error.message}</Alert>
       </>
     );
   }
   return <PartyView party={party.data} />;
-}
-
-function PartyView({ party }: { party: Party }) {
-  const ws = useWorkspace();
-  const queryClient = useQueryClient();
-  const balances = useQuery({
-    queryKey: queryKeys.partyBalances(ws.workspaceId, party.id),
-    queryFn: () => api.partyBalances(ws.workspaceId, party.id),
-  });
-  const markNone = useMutation({
-    mutationFn: () => api.markOpeningNone(ws.workspaceId, party.id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.partyBalances(ws.workspaceId, party.id) }),
-  });
-
-  return (
-    <>
-      <PageTitle>{party.display_name}</PageTitle>
-      <Card>
-        <PartyIdentity party={party} />
-        <KeyValues
-          items={[
-            { label: "Reference", value: party.short_ref },
-            { label: "Other names", value: party.aliases.length ? party.aliases.join(", ") : "None" },
-          ]}
-        />
-      </Card>
-
-      {party.roles.includes("farmer") && ws.can("record_arrivals") ? (
-        <LinkButton to={ws.path(`lots/new?farmer=${encodeURIComponent(party.id)}`)} block className="mt-4">
-          New lot for {party.display_name}
-        </LinkButton>
-      ) : null}
-
-      <Card className="mt-4" labelledBy="balances-title">
-        <h2 id="balances-title" className="text-lg font-bold">
-          Balances
-        </h2>
-        {balances.isPending ? (
-          <Loading label="Loading balances…" />
-        ) : balances.isError ? (
-          <Alert tone="error">{balances.error.message}</Alert>
-        ) : (
-          <BalancesView balances={balances.data} party={party} />
-        )}
-        {balances.data?.opening_status === "unknown" ? (
-          <div className="mt-3 flex flex-col gap-2">
-            <Alert tone="warning" live={false} title="Earlier balance: not recorded (unknown)">
-              We do not know what was owed before this person was added. The amounts above only include entries made in
-              TradeScribe.
-            </Alert>
-            {ws.can("manage_parties") ? (
-              <>
-                <LinkButton to={ws.path(`parties/${party.id}/opening`)} variant="secondary" block>
-                  Record an earlier balance
-                </LinkButton>
-                <Button variant="secondary" block onClick={() => markNone.mutate()} loading={markNone.isPending} loadingText="Saving…">
-                  There was no earlier balance
-                </Button>
-                {markNone.error ? <Alert tone="error">{markNone.error.message}</Alert> : null}
-              </>
-            ) : null}
-          </div>
-        ) : null}
-        {balances.data?.opening_status === "known" && ws.can("manage_parties") ? (
-          <LinkButton to={ws.path(`parties/${party.id}/opening`)} variant="ghost" className="mt-2">
-            Record another earlier balance
-          </LinkButton>
-        ) : null}
-      </Card>
-
-      <PartyLedger party={party} />
-
-      {ws.can("merge_parties") ? (
-        <LinkButton to={ws.path(`parties/${party.id}/merge`)} variant="ghost" className="mt-4">
-          Merge duplicate…
-        </LinkButton>
-      ) : null}
-    </>
-  );
 }
 
 function balanceRows(b: PartyBalanceSet, party: Party) {
@@ -143,7 +68,71 @@ function BalancesView({ balances, party }: { balances: PartyBalances; party: Par
         </>
       ) : null}
       <KeyValues items={balanceRows(balances.balances, party)} />
-      <p className="mt-1 text-sm text-stone-600">Earlier balance: {balances.opening_status === "known" ? "recorded" : "unknown"}</p>
+    </div>
+  );
+}
+
+function PartyView({ party }: { party: Party }) {
+  const ws = useWorkspace();
+  const balances = useQuery({
+    queryKey: queryKeys.partyBalances(ws.workspaceId, party.id),
+    queryFn: () => api.partyBalances(ws.workspaceId, party.id),
+    refetchInterval: 10_000,
+  });
+  const isFarmer = party.roles.includes("farmer");
+  const set = balances.data ? (balances.data.aggregated_balances ?? balances.data.balances) : undefined;
+  const firstName = party.display_name.split(" ")[0];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <PageHeader back={{ to: ws.path("parties"), label: "Farmers & Buyers" }} title={party.display_name} />
+
+      <section aria-labelledby="party-summary-title" className="rounded-xl border border-line bg-white p-4 shadow-card">
+        <h2 id="party-summary-title" className="sr-only">
+          Summary
+        </h2>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <PartyIdentity party={party} />
+          <div className="text-right">
+            <p className="text-sm text-stone-600">Balance now</p>
+            {balances.isPending ? <Skeleton className="h-7 w-28" /> : <LenaDenaAmount toUsPaise={set ? netToUs(set) : "0"} size="lg" testId="party-net-balance" />}
+          </div>
+        </div>
+        {party.aliases.length ? <p className="mt-2 text-sm text-stone-600">Also called: {party.aliases.join(", ")}</p> : null}
+      </section>
+
+      <section aria-labelledby="balances-title" className="rounded-xl border border-line bg-white p-4 shadow-card">
+        <h2 id="balances-title" className="text-lg font-semibold text-stone-900">
+          Balances
+        </h2>
+        {balances.isPending ? (
+          <Loading label="Loading balances…" />
+        ) : balances.isError ? (
+          <Alert tone="error">{balances.error.message}</Alert>
+        ) : (
+          <BalancesView balances={balances.data} party={party} />
+        )}
+        {balances.data?.opening_status === "unknown" ? (
+          <div className="mt-3">
+            <Alert tone="warning" live={false} title="Earlier balance: not recorded">
+              We do not know what was owed before {firstName} was added, so these amounts only include what was recorded in TradeScribe. To add it, tap Speak and
+              say, for example, “{firstName} ka purana baaki 6500 hai”.
+            </Alert>
+          </div>
+        ) : null}
+      </section>
+
+      {isFarmer ? (
+        <div className="flex flex-wrap gap-2">
+          {ws.can("record_arrivals") ? <SpeakEntry hint="arrival" label="Speak an arrival" size="sm" /> : null}
+          {ws.can("record_payments") ? <SpeakEntry hint="advance" label="Payout or advance" size="sm" /> : null}
+          {ws.can("settle") ? <SpeakEntry hint="settle" label="Settle" size="sm" /> : null}
+        </div>
+      ) : null}
+
+      <RecordHistory scope={{ party_id: party.id }} title={`Everything with ${firstName}`} emptyText="Nothing recorded with this person yet." />
+
+      <PartyLedger party={party} />
     </div>
   );
 }

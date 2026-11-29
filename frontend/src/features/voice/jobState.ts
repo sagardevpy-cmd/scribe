@@ -7,7 +7,7 @@ export type StepState = "done" | "active" | "todo" | "failed";
 export const FAILED = new Set(["failed", "rejected", "too_long"]);
 export const CLARIFY = new Set(["clarification"]);
 
-const STAGE_INDEX: Record<string, number> = { received: 1, media_ready: 1, transcribed: 2, interpreted: 2, drafted: 3, clarification: 3 };
+const STAGE_INDEX: Record<string, number> = { received: 1, media_ready: 1, transcribed: 2, interpreted: 2, drafted: 3, clarification: 3, answered: 3 };
 
 export function timelineSteps(job: JobStatus | undefined, hasAudio: boolean): { label: string; state: StepState }[] {
   const state = job?.state ?? "received";
@@ -22,8 +22,12 @@ export function timelineSteps(job: JobStatus | undefined, hasAudio: boolean): { 
       : "Could not finish"
     : CLARIFY.has(state)
       ? "Needs your answer"
-      : state === "awaiting_confirmation"
-        ? "Draft ready to check"
+      : state === "answered" || job?.stage === "answered"
+        ? "Answered"
+        : state === "awaiting_confirmation"
+          ? (job?.drafts?.length ?? job?.draft_ids?.length ?? 0) > 1
+            ? "Drafts ready to check"
+            : "Draft ready to check"
         : "Draft";
   const steps = [
     { label: "Received", key: 0 },

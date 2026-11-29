@@ -7,16 +7,19 @@ Provider calls run outside database transactions; a provider failure never inven
 from __future__ import annotations
 
 import asyncio
+import importlib
 import logging
 import re
 import time
 import uuid
+from contextvars import ContextVar
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.artifacts import build_artifact_store
@@ -30,12 +33,15 @@ from app.identity import Actor
 from app.voice.ingest import add_event
 from app.voice.media import MAX_DURATION_MS, MediaError, normalise, sniff_audio
 from app.voice.ports import ProviderError, TurnInput
-from app.voice.replies import NEUTRAL_QUESTION, guard_question, turn_reply_text
-from app.voice.resume import resume_pending_sales
+from app.voice.replies import NEUTRAL_QUESTION, describe_proposal, guard_question, turn_reply_text
+from app.voice.resume import issue_pending_documents, resume_pending_sales
 from app.voice.runtime import get_providers
-from app.voice.tools import MAX_INSTRUCTIONS, ToolScope
+from app.voice.tools import MAX_INSTRUCTIONS, ToolScope, name_skeleton, new_party_index
 
 log = logging.getLogger("app.voice")
+
+importlib.import_module("app.dayclose.amendments")  # registers the "amendment" draft kind
+importlib.import_module("app.dayclose.merge")  # registers "party_merge"
 
 TURN_LEASE_POLL_SECONDS = 0.25
 DUPLICATE_WINDOW = timedelta(minutes=10)
@@ -43,7 +49,7 @@ KOLKATA = ZoneInfo("Asia/Kolkata")
 YES_ANOTHER = re.compile(
     r"^\s*(haan|han|ha|haa|yes|ji\s*haan)\b[\s,!.]*(ek\s*aur|aur\s*ek|another|one\s*more)\b", re.IGNORECASE
 )
-TERMINAL = ("drafted", "clarification", "rejected", "failed")
+TERMINAL = ("drafted", "clarification", "answered", "rejected", "failed")
 SALE_FIELDS = ("lot_id", "buyer_id", "quantity", "rate_rupees", "price_unit", "payment_mode", "amount_received_paise")
 FIELD_LABELS = {
     "rate_rupees": "rate",
@@ -51,8 +57,169 @@ FIELD_LABELS = {
     "payment_mode": "payment mode (udhaar/cash/UPI/bank)",
     "buyer": "buyer",
     "lot": "farmer and crop (lot)",
+    "farmer": "farmer",
+    "crop": "crop",
+    "unit": "unit (crate/peti/bag/kg/quintal)",
+    "amount": "amount",
+    "mode": "payment mode (cash/UPI/bank)",
+    "category": "cost type (labour or transport)",
+    "transport_paise": "transport charge for this lot (₹, can be 0)",
+    "labour_flat_paise": "labour charge for this lot (₹)",
+    "advance_amount": "advance amount",
+    "advance_context.amount_paise": "advance amount",
+    "locality": "village/locality (a party with the same name exists)",
+    "document": "document type (lot patti, daily patti or buyer statement)",
+    "opening_kind": "whether this is a buyer due, farmer payable or farmer advance",
+    "lot_id": "lot",
+    "buyer_id": "buyer",
+    "farmer_id": "farmer",
+    "payment_mode_amount": "amount received",
 }
+# Blockers that are not questions for the user to answer.
+MISSING_SENTENCES = {
+    "pending_sources": "Some notes are still being processed; try again in a moment.",
+    "failed_sources": "Some notes could not be processed; check them in the assistant or mark them excluded.",
+    "pending_drafts": "Some drafts are still waiting for confirmation; confirm or cancel them first.",
+    "lot_dispositions": "Some lots still have stock; sell, return or carry it before closing.",
+    "charges": "Some lot charges are still missing; add them first.",
+    "whatsapp_disabled": "WhatsApp delivery is turned off for this business.",
+    "whatsapp_not_configured": "WhatsApp is not set up for this business.",
+    "confirm_new_buyer": "Confirm the new buyer first.",
+    "confirm_repeat": "Is this another entry?",
+}
+FIELD_LABELS.update(
+    {
+        "advance_ids": "which advances to recover",
+        "excess_as_advance": "whether the extra amount is an advance",
+        "draft": "draft you mean",
+        "record": "saved record you mean",
+        "correction": "corrected value",
+        "party": "party",
+        "party_to_keep": "party record to keep",
+        "duplicate_party": "duplicate party record",
+        "transport": "transport charge",
+        "labour": "labour charge",
+        "advance": "advance details",
+        "patch": "detail to change",
+        "subject": "lot or farmer to settle",
+    }
+)
+
+
+def _humanize(field: str) -> str:
+    text = field.split(".")[-1]
+    for suffix in ("_paise", "_rupees", "_id"):
+        text = text.removesuffix(suffix)
+    return text.replace("_", " ").strip() or "missing detail"
+
+
 TOO_LONG = "Please send a shorter note (30 seconds or less). The original recording is kept."
+
+
+def _is_devanagari(text: str) -> bool:
+    return any("\u0900" <= ch <= "\u097f" for ch in text)
+
+
+_TURN_SOURCE: ContextVar[str | None] = ContextVar("voice_turn_source", default=None)
+_LISTENING: set[int] = set()
+
+
+def _ensure_turn_listener(engine: AsyncEngine) -> None:
+    """Expose the in-flight voice turn's source id to SQL (transaction-local) so the day-close preview it creates
+    does not count the very note that asked for it as a pending message."""
+    key = id(engine.sync_engine)
+    if key in _LISTENING:
+        return
+    _LISTENING.add(key)
+
+    @event.listens_for(engine.sync_engine, "begin")
+    def _turn_source(conn: Any) -> None:
+        source = _TURN_SOURCE.get()
+        if source:
+            conn.exec_driver_sql("SELECT set_config('app.voice_turn_source', %(s)s, true)", {"s": source})
+
+
+def _farmer_name(draft: dict[str, Any]) -> str:
+    return ((draft.get("preview") or {}).get("farmer") or {}).get("display_name") or ""
+
+
+PARTY_FIELDS = ("farmer_id", "buyer_id", "party_id")
+REPEAT_WORDS = re.compile(
+    r"(do\s*baar|dobara|teen\s*baar|\bek\s*aur\b|\baur\s+\d+|another|twice|one\s*more|दो\s*बार|दोबारा|एक\s*और|और\s*\d+)",
+    re.IGNORECASE,
+)
+
+
+def _party_identity(p: dict[str, Any], proposals: list[dict[str, Any]]) -> str | None:
+    fields = p.get("fields") or {}
+    for f in PARTY_FIELDS:
+        if fields.get(f):
+            return f"id:{fields[f]}"
+    if p.get("depends_on") is not None:
+        party = proposals[p["depends_on"]]["fields"]
+        return f"new:{name_skeleton(party.get('display_name') or '')}"
+    if p.get("party_mention"):
+        return f"new:{name_skeleton(p['party_mention'])}"
+    return None
+
+
+def _completeness(q: dict[str, Any]) -> tuple[int, int]:
+    bound = q.get("depends_on") is not None or any((q.get("fields") or {}).get(f) for f in PARTY_FIELDS)
+    return (len(q.get("problems") or {}), 0 if bound else 1)
+
+
+def _collapse_identical(proposals: list[dict[str, Any]], *, allow_repeats: bool) -> None:
+    """Identical proposals from one turn (same kind, party, crop, quantity, unit, lot, amounts) are one entry,
+    whether each would become a draft, a parked row or a re-bound parked row. Genuinely repeated deliveries need
+    explicit words ("do baar", "aur 40 crate"), which keep them separate."""
+    if allow_repeats:
+        return
+    seen: dict[str, int] = {}
+    for i, p in enumerate(proposals):
+        if p.get("superseded") or p["intent"] in ("party_create", "party_match", "query", "transport_answer"):
+            continue
+        fields = {k: v for k, v in (p.get("fields") or {}).items() if k not in PARTY_FIELDS}
+        identity = _party_identity(p, proposals)
+        key = jsonb({"intent": p["intent"], "party": identity, "fields": fields})
+        if key not in seen:
+            seen[key] = i
+            continue
+        keep = seen[key]
+        drop, keep = (keep, i) if _completeness(proposals[i]) < _completeness(proposals[keep]) else (i, keep)
+        proposals[drop]["superseded"] = True
+        seen[key] = keep
+
+
+def _drop_retried(proposals: list[dict[str, Any]]) -> None:
+    """The model may retry a call (tool calls can also run concurrently, so an early call may miss a party proposed
+    in the same note). An unresolved proposal is dropped when an equivalent resolved one exists for the same
+    mention, or for the same mention written in the other script (रमेश / Ramesh)."""
+
+    def key(p: dict[str, Any]) -> tuple:
+        f = p.get("fields") or {}
+        return (
+            p["intent"],
+            f.get("quantity"),
+            f.get("amount_paise"),
+            f.get("crop"),
+            f.get("lot_id"),
+            p.get("party_role"),
+        )
+
+    def unresolved(p: dict[str, Any]) -> bool:
+        return bool(p.get("party_role")) and set(p.get("problems") or {}) == {p["party_role"]}
+
+    for i, p in enumerate(proposals):
+        if p.get("superseded") or not p.get("party_mention") or not unresolved(p):
+            continue
+        mine = p["party_mention"]
+        for j, q in enumerate(proposals):
+            if j == i or q.get("superseded") or not q.get("party_mention") or unresolved(q) or key(q) != key(p):
+                continue
+            theirs = q["party_mention"]
+            if normalize_text(mine) == normalize_text(theirs) or _is_devanagari(mine) != _is_devanagari(theirs):
+                p["superseded"] = True
+                break
 
 
 def _same_value(a: Any, b: Any) -> bool:
@@ -381,8 +548,14 @@ class _Turn:
                 f"{MAX_INSTRUCTIONS} entries; nothing was recorded."
             )
             return await self._finish_clarification(src, {"question": q, "missing_fields": [], "reason": "too_many"})
+        _drop_retried(proposals)
+        _collapse_identical(proposals, allow_repeats=bool(REPEAT_WORDS.search(await self.turn_text(src))))
         drafted: dict[str, str] = dict(interp.get("drafted") or {})
         actions: dict[str, str] = dict(interp.get("actions") or {})
+        notes: list[str] = list(interp.get("notes") or [])
+        parked: list[dict[str, Any]] = list(interp.get("parked") or [])
+        documents: list[dict[str, Any]] = list(interp.get("documents") or [])
+        transport_lots: list[dict[str, Any]] = []
         questions: list[dict[str, Any]] = []
         actor = self.actor(src)
         order = sorted(range(len(proposals)), key=lambda i: proposals[i]["intent"] != "party_create")
@@ -392,7 +565,8 @@ class _Turn:
                 continue
             draft = None
             action = "ready"
-            if p["intent"] == "sale":
+            intent = p["intent"]
+            if intent == "sale":
                 party = self._new_buyer_draft(p, proposals, drafted)
                 if party is not None:
                     question = await self._defer_sale(src, p, party)
@@ -403,20 +577,103 @@ class _Turn:
                 draft, question = await self._sale(actor, p)
                 if question:
                     questions.append(question)
-            elif p["intent"] == "party_create" and p["status"] == "ready":
+            elif intent == "party_create" and p["status"] == "ready":
                 draft = await self._create(actor, "party_create", p["fields"], questions)
-            elif p["intent"] in ("patch", "cancel"):
+            elif intent in ("patch", "cancel"):
                 draft, question = await self._patch_or_cancel(actor, p)
-                action = "updated" if p["intent"] == "patch" else "cancelled"
+                action = "updated" if intent == "patch" else "cancelled"
                 if question:
                     questions.append(question)
+            elif intent == "party_match":
+                notes.append(f"{p['matched']['name']} already exists ({p['matched']['ref']}); using that record.")
+                drafted[str(i)] = "noted"
+            elif intent == "query":
+                notes.append(p["answer"])
+                drafted[str(i)] = "noted"
+            elif intent == "statement":
+                settlement = await self._settle_for_patti(actor, src, p)
+                if settlement is not None:
+                    draft = settlement
+                    notes.append("The patti will be issued automatically after you confirm the settlement.")
+                    note, question, doc = None, None, None
+                else:
+                    note, question, doc = await self._statement(actor, p)
+                if note:
+                    notes.append(note)
+                    drafted[str(i)] = "noted"
+                if doc:
+                    documents.append(doc)
+                if question:
+                    questions.append(question)
+            elif intent == "transport_answer":
+                patched, note, question = await self._apply_transport(actor, src, p)
+                for d in patched:
+                    actions[d["id"]] = "updated"
+                    src = await self._record_draft(src, {**interp, "actions": actions}, d)
+                    if d.get("status") == "blocked":
+                        missing = (d.get("preview") or {}).get("missing_fields") or []
+                        questions.append({**self._missing_question(missing), "server_text": True})
+                if patched:
+                    drafted[str(i)] = "noted"
+                    interp["patched"] = [*interp.get("patched", []), *[d["id"] for d in patched]]
+                if note:
+                    notes.append(note)
+                    drafted[str(i)] = "noted"
+                if question:
+                    questions.append(question)
+            elif intent in DRAFT_HANDLERS:
+                role = p.get("party_role")
+                if (
+                    p.get("depends_on") is None
+                    and role
+                    and set(p.get("problems") or {}) == {role}
+                    and not p.get("ambiguities")
+                ):
+                    idx = new_party_index(proposals, p.get("party_mention"), role)
+                    if idx is not None:
+                        p = {**p, "depends_on": idx, "problems": {}}
+                if p.get("depends_on") is not None and not (p.get("ambiguities") or p.get("problems")):
+                    note = await self._defer_generic(src, p, proposals, drafted)
+                    if note:
+                        name = proposals[p["depends_on"]]["fields"].get("display_name")
+                        parked.append(
+                            {"kind": intent, "summary": note, "waiting_for_draft_id": drafted.get(str(p["depends_on"]))}
+                        )
+                        if (
+                            intent == "lot_intake"
+                            and "transport_paise" not in p["fields"]
+                            and (await self._transport_required())
+                        ):
+                            transport_lots.append({"ref": None, "farmer": name, "parked": True})
+                        notes.append(note)
+                        drafted[str(i)] = "deferred"
+                        interp["drafted"] = drafted
+                        continue
+                if p["status"] != "ready":
+                    questions.append(self._proposal_question(p))
+                else:
+                    draft = await self._create(actor, intent, p["fields"], questions)
             if draft is not None:
                 drafted[str(i)] = draft["id"]
                 actions[draft["id"]] = action
-                interp["drafted"] = drafted
-                interp["actions"] = actions
+                if draft.get("status") == "blocked":
+                    missing = (draft.get("preview") or {}).get("missing_fields") or []
+                    if draft["kind"] in ("lot_intake", "lot_arrival") and missing == ["transport_paise"]:
+                        transport_lots.append({"ref": draft["id"], "farmer": _farmer_name(draft)})
+                    else:
+                        questions.append({**self._missing_question(missing), "server_text": True})
+            interp["drafted"] = drafted
+            interp["actions"] = actions
+            interp["notes"] = notes
+            interp["parked"] = parked
+            interp["documents"] = documents
+            if draft is not None:
                 src = await self._record_draft(src, interp, draft)
-        real_drafts = [d for d in drafted.values() if d != "deferred"]
+        real_drafts = list(
+            dict.fromkeys(
+                [*(d for d in drafted.values() if d not in ("deferred", "noted")), *interp.get("patched", [])]
+            )
+        )
         if not questions and interp.get("clarifications") and not drafted:
             # The model only signals which fields are missing; the wording is always a fixed server template.
             first = interp["clarifications"][0]
@@ -429,6 +686,22 @@ class _Turn:
                     "server_text": True,
                 }
             )
+        if transport_lots:
+            names = ", ".join(t["farmer"] for t in transport_lots if t["farmer"]) or "these"
+            questions.append(
+                {
+                    "question": f"Transport charge for {names} lot{'s' if len(transport_lots) > 1 else ''}? "
+                    "(₹ each, or say 0)",
+                    "missing_fields": ["transport_paise"],
+                    "candidates": {"transport_lots": transport_lots},
+                    "server_text": True,
+                }
+            )
+        prefix = ""
+        if real_drafts:
+            loaded = await self._load_drafts(actor, real_drafts)
+            prefix = turn_reply_text([(actions.get(d["id"], "ready"), d) for d in loaded])
+        notes_text = " ".join(notes)
         if questions:
             merged = {
                 "question": " ".join(q["question"] for q in questions),
@@ -441,15 +714,228 @@ class _Turn:
                 else NEUTRAL_QUESTION
             )
             merged["question"] = guard_question(merged["question"], fallback)
-            return await self._finish_clarification(src, merged)
-        if not real_drafts:
-            q = "I could not find a sale or party in this note. Please say it again."
+            if notes_text:
+                merged["question"] = f"{notes_text} {merged['question']}"
+            return await self._finish_clarification(src, merged, interp)
+        if not real_drafts and not notes:
+            q = "I could not find an entry in this note. Please say it again."
             return await self._finish_clarification(src, {"question": q, "missing_fields": [], "reason": "no_intent"})
-        loaded = await self._load_drafts(actor, real_drafts)
-        text = turn_reply_text([(actions.get(d["id"], "ready"), d) for d in loaded])
+        text = " ".join(t for t in (prefix, notes_text) if t)
         await self.event(src, "assistant", {"text": text, "generated": "server"}, "assistant")
         interp["assistant_text"] = text
+        if not real_drafts and not any(d == "deferred" for d in drafted.values()):
+            return await self.advance(src, "answered", "answered", interpretation=interp)
         return await self.advance(src, "drafted", "awaiting_confirmation", interpretation=interp)
+
+    def _proposal_question(self, p: dict[str, Any]) -> dict[str, Any]:
+        ambiguities = p.get("ambiguities") or {}
+        if ambiguities:
+            names = "; ".join(
+                f"{k}: " + ", ".join(f"{c.get('name') or c.get('farmer')} ({c['ref']})" for c in v)
+                for k, v in ambiguities.items()
+            )
+            return {
+                "question": f"Which one do you mean? {names}",
+                "missing_fields": sorted(ambiguities),
+                "candidates": ambiguities,
+                "server_text": True,
+            }
+        if p.get("problems"):
+            return {
+                "question": " ".join(p["problems"].values()),
+                "missing_fields": sorted(p["problems"]),
+                "server_text": True,
+            }
+        return {**self._missing_question(p.get("missing_fields") or []), "server_text": True}
+
+    async def _settle_for_patti(self, actor: Actor, src: dict[str, Any], p: dict[str, Any]) -> dict[str, Any] | None:
+        """'Patti banao' on an unsettled lot/farmer-day means settle it: create the settlement draft and issue the
+        patti only after its confirmed receipt. Returns None when there is nothing to settle (already settled)."""
+        fields = p.get("fields") or {}
+        if p["status"] != "ready" or fields.get("type") not in ("lot_patti", "farmer_daily_patti"):
+            return None
+        if fields["type"] == "lot_patti":
+            raw = {"subject": "lot", "lot_id": fields["subject_id"]}
+        else:
+            raw = {"subject": "farmer_day", "farmer_id": fields["subject_id"]}
+        try:
+            orphan = await self._orphan_draft("settlement", raw)
+            draft = (
+                await drafts.get_draft(self.engine, actor, orphan, self.workspace_id)
+                if orphan
+                else await drafts.create_draft(self.engine, actor, self.workspace_id, "settlement", raw)
+            )
+        except AppError:
+            return None
+        async with self.scope() as conn:
+            exists = await fetch_one(
+                conn,
+                "SELECT 1 AS ok FROM voice_pending_document WHERE settlement_draft_id = :d AND state = 'waiting'",
+                {"d": UUID(draft["id"])},
+            )
+            if exists is None:
+                await execute(
+                    conn,
+                    """
+                    INSERT INTO voice_pending_document (workspace_id, id, actor_user_id, conversation_id,
+                                                        source_message_id, settlement_draft_id, request)
+                    VALUES (:ws, :id, :uid, :conv, :src, :d, CAST(:req AS jsonb))
+                    """,
+                    {
+                        "ws": self.workspace_id,
+                        "id": uuid.uuid4(),
+                        "uid": self.user_id,
+                        "conv": src["conversation_id"],
+                        "src": self.source_id,
+                        "d": UUID(draft["id"]),
+                        "req": jsonb(fields),
+                    },
+                )
+        return draft
+
+    async def _statement(
+        self, actor: Actor, p: dict[str, Any]
+    ) -> tuple[str | None, dict[str, Any] | None, dict[str, Any] | None]:
+        if p["status"] != "ready":
+            return None, self._proposal_question(p), None
+        from app.artifacts import build_artifact_store
+        from app.documents import service as documents
+
+        try:
+            doc, _ = await documents.issue_statement(
+                self.engine, build_artifact_store(self.settings), actor, self.workspace_id, p["fields"]
+            )
+        except AppError as exc:
+            return None, {"question": exc.message, "missing_fields": [], "server_text": True}, None
+        label = {
+            "lot_patti": "Lot patti",
+            "farmer_daily_patti": "Farmer daily patti",
+            "buyer_statement": "Buyer statement",
+        }.get(doc["type"], "Statement")
+        brief = {k: doc.get(k) for k in ("id", "serial", "type", "revision", "language")}
+        return (f"{label} ready: {doc['serial']} (revision {doc['revision']}). No money was posted.", None, brief)
+
+    async def _transport_required(self) -> bool:
+        if not hasattr(self, "_transport_req"):
+            async with self.scope() as conn:
+                row = await fetch_one(conn, "SELECT charges FROM workspace WHERE id = :id", {"id": self.workspace_id})
+            self._transport_req = bool(row) and (row["charges"].get("transport") or {}).get("basis") == (
+                "per_lot_confirmed"
+            )
+        return self._transport_req
+
+    async def _apply_transport(
+        self, actor: Actor, src: dict[str, Any], p: dict[str, Any]
+    ) -> tuple[list[dict[str, Any]], str | None, dict[str, Any] | None]:
+        """Apply one spoken transport answer to every blocked lot draft in this conversation (and to arrivals still
+        parked for a new farmer). Per-farmer amounts win; the rest get the 'others/all' amount."""
+        if p["status"] != "ready":
+            return [], None, self._proposal_question(p)
+        answer = p["fields"]
+        scope = ToolScope(self.engine, actor, self.workspace_id, conversation_id=src["conversation_id"])
+        open_drafts = await scope._open_drafts()
+        targets = [
+            d
+            for d in open_drafts
+            if d["kind"] in ("lot_intake", "lot_arrival")
+            and d["status"] == "blocked"
+            and "transport_paise" in ((d["preview"] or {}).get("missing_fields") or [])
+        ]
+
+        def amount_for(name: str) -> str | None:
+            norm = normalize_text(name)
+            for a in answer["assignments"]:
+                want = normalize_text(a["farmer"])
+                if want and norm and (want == norm or want in norm or norm in want):
+                    return a["paise"]
+            return answer["others"]
+
+        patched: list[dict[str, Any]] = []
+        for d in targets:
+            paise = amount_for(((d["preview"] or {}).get("farmer") or {}).get("display_name") or "")
+            if paise is None:
+                continue
+            try:
+                patched.append(
+                    await drafts.patch_draft(
+                        self.engine,
+                        actor,
+                        d["id"],
+                        self.workspace_id,
+                        {"expected_revision": d["revision"], "patch": {"transport_paise": paise}},
+                    )
+                )
+            except AppError as exc:
+                if exc.status == 403:
+                    raise
+        async with self.scope() as conn:
+            waiting = await fetch_all(
+                conn,
+                "SELECT v.id, v.sale_fields, pd.payload->>'display_name' AS name FROM voice_pending_sale v "
+                "JOIN draft pd ON pd.id = v.party_draft_id WHERE v.conversation_id = :conv AND v.state = 'waiting' "
+                "AND v.draft_kind = 'lot_intake' AND NOT (v.sale_fields ? 'transport_paise')",
+                {"conv": src["conversation_id"]},
+            )
+            updated = 0
+            for w in waiting:
+                paise = amount_for(w["name"] or "")
+                if paise is None:
+                    continue
+                await execute(
+                    conn,
+                    "UPDATE voice_pending_sale SET sale_fields = sale_fields || jsonb_build_object('transport_paise', "
+                    "CAST(:p AS text)), updated_at = now() WHERE id = :id",
+                    {"p": paise, "id": w["id"]},
+                )
+                updated += 1
+        if not patched and not updated:
+            return (
+                [],
+                None,
+                {
+                    "question": "There is no lot waiting for a transport charge.",
+                    "missing_fields": [],
+                    "server_text": True,
+                },
+            )
+        note = f"Transport charge noted for {updated} lot(s) waiting for a new farmer." if updated else None
+        return patched, note, None
+
+    async def _defer_generic(
+        self, src: dict[str, Any], p: dict[str, Any], proposals: list[dict[str, Any]], drafted: dict[str, str]
+    ) -> str | None:
+        """Park a proposal that names a farmer/buyer proposed in this same note until that party is confirmed."""
+        idx = p["depends_on"]
+        party_draft = drafted.get(str(idx))
+        if not party_draft or party_draft in ("deferred", "noted"):
+            return None
+        party = proposals[idx]["fields"]
+        role = "farmer" if p.get("party_field") == "farmer_id" else "buyer"
+        fields = {k: v for k, v in p["fields"].items() if k != p["party_field"]}
+        async with self.scope() as conn:
+            await execute(
+                conn,
+                """
+                INSERT INTO voice_pending_sale (workspace_id, id, actor_user_id, conversation_id, source_message_id,
+                                                party_draft_id, party_role, sale_fields, draft_kind, party_field)
+                VALUES (:ws, :id, :uid, :conv, :src, :party, :role, CAST(:fields AS jsonb), :kind, :pf)
+                """,
+                {
+                    "ws": self.workspace_id,
+                    "id": uuid.uuid4(),
+                    "uid": self.user_id,
+                    "conv": src["conversation_id"],
+                    "src": self.source_id,
+                    "party": UUID(party_draft),
+                    "role": role,
+                    "fields": jsonb(fields),
+                    "kind": p["intent"],
+                    "pf": p["party_field"],
+                },
+            )
+        what = describe_proposal(p["intent"], {**fields, "party_name": party.get("display_name")})
+        name = party.get("display_name")
+        return f"After you confirm the new {role} {name}, this draft is created automatically: {what}."
 
     @staticmethod
     def _new_buyer_draft(
@@ -587,7 +1073,15 @@ class _Turn:
                 return await drafts.get_draft(self.engine, actor, orphan, self.workspace_id)
             return await drafts.create_draft(self.engine, actor, self.workspace_id, kind, raw)
         except AppError as exc:
-            if exc.status in (403, 404):
+            if exc.status == 403:
+                who = (
+                    "Only the owner can close the day."
+                    if kind == "day_close"
+                    else ("You don't have permission to record this. Ask the owner.")
+                )
+                questions.append({"question": who, "missing_fields": [], "server_text": True})
+                return None
+            if exc.status == 404:
                 raise
             fields = list((exc.details or {}).get("fields", {}).keys())
             questions.append({"question": exc.message, "missing_fields": fields, "server_text": True})
@@ -657,11 +1151,19 @@ class _Turn:
 
     @staticmethod
     def _missing_question(missing: list[str]) -> dict[str, Any]:
-        labels = ", ".join(FIELD_LABELS.get(m, m) for m in missing)
-        return {"question": f"Please tell me the {labels}.", "missing_fields": missing}
+        """Fixed templates only; a raw field name never reaches the user."""
+        sentences = [MISSING_SENTENCES[m] for m in missing if m in MISSING_SENTENCES]
+        asks = [FIELD_LABELS.get(m) or _humanize(m) for m in missing if m not in MISSING_SENTENCES]
+        parts = [*sentences]
+        if asks:
+            parts.append(f"Please tell me the {', '.join(asks)}.")
+        return {"question": " ".join(parts) or NEUTRAL_QUESTION, "missing_fields": missing}
 
-    async def _finish_clarification(self, src: dict[str, Any], clarification: dict[str, Any]) -> dict[str, Any]:
-        src = await self.advance(src, "clarification", "clarification", clarification=clarification)
+    async def _finish_clarification(
+        self, src: dict[str, Any], clarification: dict[str, Any], interp: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        extra = {"interpretation": interp} if interp is not None else {}
+        src = await self.advance(src, "clarification", "clarification", clarification=clarification, **extra)
         await self.event(src, "clarification", clarification, "clarification")
         return src
 
@@ -709,7 +1211,12 @@ async def process_voice_job(engine: AsyncEngine, settings: Settings, job: dict[s
         if src["stage"] == "transcribed":
             src = await turn.interpret(src)
         if src["stage"] == "interpreted":
-            await turn.draft(src)
+            _ensure_turn_listener(engine)
+            token = _TURN_SOURCE.set(str(turn.source_id))
+            try:
+                await turn.draft(src)
+            finally:
+                _TURN_SOURCE.reset(token)
     except ProviderError as exc:
         final = not exc.retryable or job["attempts"] >= job["max_attempts"]
         code = exc.code
@@ -726,4 +1233,8 @@ async def process_voice_job(engine: AsyncEngine, settings: Settings, job: dict[s
         await turn.fail(src, exc.code, exc.message, final=True, provider=None)
 
 
-ENGINE_JOB_HANDLERS = {"voice_turn": process_voice_job, "voice_resume": resume_pending_sales}
+ENGINE_JOB_HANDLERS = {
+    "voice_turn": process_voice_job,
+    "voice_resume": resume_pending_sales,
+    "voice_issue_document": issue_pending_documents,
+}

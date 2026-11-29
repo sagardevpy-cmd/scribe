@@ -1,3 +1,4 @@
+import { lenaDena, netToUs } from "./balance";
 import { describe, expect, it } from "vitest";
 import { greetingFor, isZeroDecimal, longDateKolkata, stockByUnit, sumDecimals } from "./dashboard";
 
@@ -50,5 +51,17 @@ describe("directional balances", () => {
     expect(formatBalanceForKey("farmer_payable_paise", "-20000")).toBe("₹200.00 (farmer owes you)");
     expect(formatBalanceForKey("buyer_receivable_paise", "-150")).toBe("₹1.50 (you owe the buyer)");
     expect(formatBalanceForKey("gross_paise", "500")).toBe("₹5.00");
+  });
+});
+
+describe("lenaDena", () => {
+  it("shows direction words instead of minus signs", () => {
+    expect(lenaDena("150000")).toEqual({ amount: "₹1,500.00", direction: "lena" });
+    expect(lenaDena("-1234500")).toEqual({ amount: "₹12,345.00", direction: "dena" });
+    expect(lenaDena("0").direction).toBe("settled");
+  });
+  it("nets every account from our side", () => {
+    expect(netToUs({ buyer_receivable_paise: "1000", party_credit_paise: "300" })).toBe("700");
+    expect(netToUs({ farmer_payable_paise: "5000", farmer_advance_paise: "2000" })).toBe("-3000");
   });
 });

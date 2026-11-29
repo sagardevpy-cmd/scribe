@@ -59,7 +59,7 @@ function isScalar(v: unknown): boolean {
 function Table({ rows, label }: { rows: Record<string, unknown>[]; label: string }) {
   const columns = Array.from(new Set(rows.flatMap((r) => Object.keys(r)))).filter((k) => !HIDDEN.has(k) && rows.some((r) => isScalar(r[k])));
   return (
-    <div className="-mx-1 overflow-x-auto">
+    <div className="-mx-1 overflow-x-auto" tabIndex={0} role="region" aria-label={label}>
       <table className="w-full border-collapse text-left text-sm">
         <caption className="sr-only">{label}</caption>
         <thead>

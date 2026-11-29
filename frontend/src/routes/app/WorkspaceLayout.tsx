@@ -54,16 +54,14 @@ interface NavItem {
   show?: (ctx: WorkspaceContextValue) => boolean;
 }
 
+// D40: Speak sits in the middle of the mobile bar; everything else is a read-only view.
 const BOTTOM_NAV: NavItem[] = [
-  { to: "", label: "Home", icon: "home" },
+  { to: "", label: "Today", icon: "home" },
+  { to: "parties", label: "Farmers & Buyers", icon: "users" },
   { to: "lots", label: "Lots", icon: "box" },
-  {
-    to: "assistant",
-    label: "Speak",
-    icon: "mic",
-    show: (c) => c.can("record_sales"),
-  },
-  { to: "parties", label: "Parties", icon: "users" },
+  { to: "assistant", label: "Speak", icon: "mic" },
+  { to: "sales", label: "Sales", icon: "receipt" },
+  { to: "money", label: "Money", icon: "wallet" },
   { to: "more", label: "More", icon: "more" },
 ];
 
@@ -71,21 +69,12 @@ const SIDEBAR_GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: "Daily work",
     items: [
-      { to: "", label: "Home", icon: "home" },
-      {
-        to: "assistant",
-        label: "Speak a sale",
-        icon: "mic",
-        show: (c) => c.can("record_sales"),
-      },
+      { to: "", label: "Today", icon: "home" },
+      { to: "assistant", label: "Speak", icon: "mic" },
+      { to: "parties", label: "Farmers & Buyers", icon: "users" },
       { to: "lots", label: "Lots", icon: "box" },
-      { to: "parties", label: "Parties", icon: "users" },
-      {
-        to: "money",
-        label: "Money",
-        icon: "wallet",
-        show: (c) => c.can("record_payments"),
-      },
+      { to: "sales", label: "Sales", icon: "receipt" },
+      { to: "money", label: "Money", icon: "wallet" },
     ],
   },
   {
@@ -251,14 +240,14 @@ function BottomNav({ ctx }: { ctx: WorkspaceContextValue }) {
       aria-label="Main"
       className="pb-safe fixed inset-x-0 bottom-0 z-20 border-t border-line bg-white shadow-nav lg:hidden"
     >
-      <ul className="mx-auto flex max-w-xl px-1 pt-1">
+      <ul className="mx-auto flex max-w-2xl px-0.5 pt-1">
         {items.map((item) => (
-          <li key={item.label} className="flex flex-1">
+          <li key={item.label} className="flex min-w-0 flex-1">
             <NavLink
               to={ctx.path(item.to)}
               end={item.to === ""}
               className={({ isActive }) =>
-                `relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-xs font-semibold transition-colors ${
+                `relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 text-center text-[11px] leading-tight font-semibold transition-colors ${
                   isActive
                     ? "text-brand-800"
                     : "text-stone-600 hover:text-stone-900"

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useState } from "react";
+import { useNavigate } from "react-router";
 import { isApiError } from "../../api/client";
 import { queryKeys } from "../../api/endpoints";
 import {
@@ -12,119 +12,28 @@ import {
   saveBlob,
   STATEMENT_LABELS,
   type DocumentMeta,
-  type IssueStatementRequest,
   type StatementKind,
 } from "../../api/documents";
-import type { Language, Lot, Party } from "../../api/types";
-import { Alert, Button, Card, ChoiceGroup, ErrorSummary, Loading, PageTitle, RefBadge, SelectField, TextField } from "../../components/ui";
-import { formatDate, formatDateTime, todayInKolkata } from "../../lib/format";
-import { useLot, useParty } from "../../state/queries";
+import type { Language } from "../../api/types";
+import { Alert, Button, Card, Loading, PageTitle, RefBadge, TextField } from "../../components/ui";
+import { formatDate, formatDateTime } from "../../lib/format";
 import { useWhatsAppEnabled } from "../../state/session";
 import { useWorkspace } from "../../state/workspace";
-import { LotPicker, PartyPicker } from "../sales/pickers";
+import { SpeakButton } from "../voice/SpeakButton";
 
 export function StatementsPage() {
-  const ws = useWorkspace();
-  const [params] = useSearchParams();
-  const lotId = params.get("lot");
-  const partyId = params.get("party");
-  const lot = useLot(ws.workspaceId, lotId ?? "");
-  const party = useParty(ws.workspaceId, partyId);
-  if ((lotId && lot.isPending) || (partyId && party.isPending)) return <Loading />;
-  const kindParam = params.get("kind");
-  const initialKind: StatementKind | "" = lotId ? "lot_patti" : kindParam && kindParam in STATEMENT_LABELS ? (kindParam as StatementKind) : "";
   return (
     <>
-      <PageTitle sub="Statements are made from saved entries only. Printing or downloading never changes money.">Statements</PageTitle>
-      <IssueForm initialKind={initialKind} initialLot={lotId ? (lot.data ?? null) : null} initialParty={partyId ? (party.data ?? null) : null} />
+      <PageTitle sub="Pattis and statements are made from saved entries only. Printing or downloading never changes money.">Statements</PageTitle>
+      <Card labelledBy="issue-title">
+        <h2 id="issue-title" className="text-lg font-bold">
+          Issue a statement by voice
+        </h2>
+        <p className="mt-1 text-stone-700">Say which patti or statement you need, and in which language. It appears here and in the assistant.</p>
+        <SpeakButton hint="patti" className="mt-3" />
+      </Card>
       <DocumentList />
     </>
-  );
-}
-
-function IssueForm({ initialKind, initialLot, initialParty }: { initialKind: StatementKind | ""; initialLot: Lot | null; initialParty: Party | null }) {
-  const ws = useWorkspace();
-  const queryClient = useQueryClient();
-  const [kind, setKind] = useState<StatementKind | "">(initialKind);
-  const [language, setLanguage] = useState<Language>(ws.workspace?.preferred_language ?? "hi");
-  const [lot, setLot] = useState<Lot | null>(initialLot);
-  const [party, setParty] = useState<Party | null>(initialParty);
-  const [date, setDate] = useState(todayInKolkata());
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [issued, setIssued] = useState<DocumentMeta | null>(null);
-
-  const issue = useMutation({
-    mutationFn: (body: IssueStatementRequest) => documentsApi.issueStatement(ws.workspaceId, body),
-    onSuccess: async (doc) => {
-      setIssued(doc);
-      await queryClient.invalidateQueries({ queryKey: documentKeys.list(ws.workspaceId) });
-    },
-  });
-
-  function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    const errs: Record<string, string> = {};
-    if (!kind) errs["kind"] = "Choose which statement to issue.";
-    if (kind === "lot_patti" && !lot) errs["lot"] = "Choose the lot.";
-    if ((kind === "farmer_daily_patti" || kind === "buyer_statement") && !party) errs["party"] = kind === "buyer_statement" ? "Choose the buyer." : "Choose the farmer.";
-    if (kind === "farmer_daily_patti" && !/^\d{4}-\d{2}-\d{2}$/.test(date)) errs["date"] = "Choose the date.";
-    setErrors(errs);
-    const subject = kind === "lot_patti" ? lot : party;
-    if (Object.keys(errs).length || !kind || !subject) return;
-    setIssued(null);
-    issue.mutate({ type: kind, subject_id: subject.id, language, ...(kind !== "lot_patti" ? { date } : {}) });
-  }
-
-  const ids: Record<string, string> = { kind: "stmt-kind", lot: "stmt-lot", party: "stmt-party", date: "stmt-date" };
-
-  return (
-    <Card labelledBy="issue-title">
-      <h2 id="issue-title" className="text-lg font-bold">
-        Issue a statement
-      </h2>
-      <form onSubmit={onSubmit} noValidate className="mt-3 flex flex-col gap-4">
-        <ErrorSummary errors={Object.entries(errors).map(([k, message]) => ({ id: ids[k] ?? k, message }))} />
-        <ChoiceGroup<StatementKind>
-          id={ids["kind"]}
-          legend="Statement"
-          name="kind"
-          value={kind}
-          onChange={setKind}
-          error={errors["kind"]}
-          options={(Object.keys(STATEMENT_LABELS) as StatementKind[]).map((k) => ({ value: k, label: STATEMENT_LABELS[k] }))}
-        />
-        {kind === "lot_patti" ? <LotPicker id={ids["lot"]!} workspaceId={ws.workspaceId} value={lot} onChange={setLot} requireStock={false} error={errors["lot"]} /> : null}
-        {kind === "farmer_daily_patti" || kind === "buyer_statement" ? (
-          <PartyPicker
-            id={ids["party"]!}
-            label={kind === "buyer_statement" ? "Buyer" : "Farmer"}
-            role={kind === "buyer_statement" ? "buyer" : "farmer"}
-            workspaceId={ws.workspaceId}
-            value={party}
-            onChange={setParty}
-            error={errors["party"]}
-          />
-        ) : null}
-        {kind === "farmer_daily_patti" || kind === "buyer_statement" ? (
-          <TextField id={ids["date"]} type="date" max={todayInKolkata()} label={kind === "buyer_statement" ? "Up to date" : "Date"} value={date} onChange={(e) => setDate(e.target.value)} error={errors["date"]} />
-        ) : null}
-        <SelectField id="stmt-language" label="Language" value={language} onChange={(e) => setLanguage(e.target.value as Language)} options={LANGUAGE_OPTIONS} />
-        {issue.isError ? <Alert tone="error" title="Could not issue the statement">{issue.error.message}</Alert> : null}
-        <Button type="submit" loading={issue.isPending} loadingText="Issuing…">
-          Issue statement
-        </Button>
-      </form>
-      {issued ? (
-        <div className="mt-4" data-testid="issued-document">
-          <Alert tone="success" title="Statement issued">
-            {STATEMENT_LABELS[issued.type as StatementKind] ?? issued.type} {issued.serial} · version {issued.revision} · {issued.subject.label}
-          </Alert>
-          <div className="mt-2">
-            <DocumentActions doc={issued} />
-          </div>
-        </div>
-      ) : null}
-    </Card>
   );
 }
 

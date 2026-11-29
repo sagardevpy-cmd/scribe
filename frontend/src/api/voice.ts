@@ -7,12 +7,13 @@ export type JobState =
   | "retry_scheduled"
   | "awaiting_confirmation"
   | "clarification"
+  | "answered"
   | "too_long"
   | "rejected"
   | "failed"
   | (string & {});
 
-export type JobStage = "received" | "media_ready" | "transcribed" | "interpreted" | "drafted" | "clarification" | "rejected" | (string & {});
+export type JobStage = "received" | "media_ready" | "transcribed" | "interpreted" | "drafted" | "clarification" | "answered" | "rejected" | (string & {});
 
 export interface IntakeAck {
   source_id: UUID;
@@ -70,6 +71,13 @@ export interface JobStatus {
   draft_ids?: UUID[];
   /** Server-generated assistant text (never raw model output). */
   reply?: string | null;
+  /** D40: every draft a note produced (ids also appear in draft_ids). */
+  drafts?: { id: UUID; kind?: string; status?: string; revision?: number; summary?: string | null }[];
+  /** Items waiting on another draft, e.g. a sale parked until a new buyer is confirmed. */
+  parked?: { summary?: string | null; kind?: string; waiting_for?: string | null; waiting_for_draft_id?: UUID | null }[];
+  /* documents: serial/type/revision/language; download goes through the documents API (no URL in the job). */
+  /** Statements issued by this note. */
+  documents?: { id: UUID; serial?: string; type?: string; revision?: number; language?: string; label?: string | null }[];
   received_at?: Timestamp;
   updated_at?: Timestamp;
 }
@@ -89,8 +97,8 @@ export interface ConversationEvent {
   created_at: Timestamp;
 }
 
-const TERMINAL_STATES: ReadonlySet<string> = new Set(["awaiting_confirmation", "clarification", "too_long", "rejected", "failed"]);
-const TERMINAL_STAGES: ReadonlySet<string> = new Set(["drafted", "clarification", "rejected", "failed"]);
+const TERMINAL_STATES: ReadonlySet<string> = new Set(["awaiting_confirmation", "clarification", "answered", "too_long", "rejected", "failed"]);
+const TERMINAL_STAGES: ReadonlySet<string> = new Set(["drafted", "clarification", "answered", "rejected", "failed"]);
 
 export function isTerminalJob(state: JobState | undefined, stage?: JobStage): boolean {
   return (state !== undefined && TERMINAL_STATES.has(state)) || (stage !== undefined && TERMINAL_STAGES.has(stage));

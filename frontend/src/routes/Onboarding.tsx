@@ -75,7 +75,7 @@ function OnboardingWizard({ me }: { me: Me }) {
     onSuccess: async (ws) => {
       lastWorkspace.set(ws.id);
       await queryClient.invalidateQueries({ queryKey: queryKeys.me });
-      await navigate(`/w/${ws.id}`, { replace: true });
+      await navigate(`/w/${ws.id}/assistant`, { replace: true });
     },
     onError: (error) => {
       if (isApiError(error, "validation_failed")) {

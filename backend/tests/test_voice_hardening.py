@@ -121,7 +121,7 @@ async def test_no_intent_reply_is_fixed_text(owner: ApiClient, app: Any) -> None
     receipt = await send_text(owner, "namaste", "req-tmpl-noint1")
     await drain(app, fakes(interpreter=FakeInterpreter(script)))
     st = await status(owner, receipt)
-    assert st["reply"] == "I could not find a sale or party in this note. Please say it again."
+    assert st["reply"] == "I could not find an entry in this note. Please say it again."
 
 
 async def test_model_supplied_name_with_claim_is_not_echoed(owner: ApiClient, app: Any, market: dict) -> None:
