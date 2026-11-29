@@ -1,6 +1,6 @@
 # TradeScribe
 
-**Live app:** https://tradescribe-4gw8.onrender.com (free hosting: the first visit after idle can take ~30–50 s to wake).
+**Live app:** https://tradescribe-ohio.onrender.com (free hosting: the first visit after idle can take ~30–50 s to wake). It runs in Render Ohio, next to the Neon database (us-east-2); keep the app and database in the same region.
 
 TradeScribe is a mobile-first bookkeeping app for mandi commission agents, owners working with munims, and independent produce brokers. The product is voice-only: a verified user sets up a private business, then speaks every entry (parties, arrivals, sales, collections, payouts, pattis, day close, corrections) in Hindi or Hinglish to an assistant that records complete, unambiguous notes automatically, asks a follow-up question when a note is incomplete, and lets any record be undone or corrected by voice through a reversing amendment that keeps the original. Screens are read-only views with an activity feed. Money is kept in integer paise, every business's data is isolated with PostgreSQL row-level security, and WhatsApp is an optional second channel over the same business services.
 
