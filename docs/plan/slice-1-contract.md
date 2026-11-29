@@ -1,0 +1,120 @@
+# Slice 1 integration contract
+
+Status: agreed by the primary before parallel work. Changes require the primary to update this file and notify affected owners. Refines api-data-contracts.md; it does not replace it.
+
+## Stack and versions
+
+- Backend: Python 3.12, uv-managed `backend/pyproject.toml` + `backend/uv.lock`. FastAPI, Pydantic v2, pydantic-settings, SQLAlchemy 2 (async) with psycopg 3, Alembic. pytest, pytest-asyncio, httpx, Hypothesis. Google ADK, Sarvam and Gemini are added in slice 2.
+- Frontend: Node 22 LTS in Docker (local node may be newer), Vite, React, TypeScript (strict), Tailwind CSS v4, React Router, TanStack Query. Playwright for browser tests. `frontend/package.json` + `frontend/package-lock.json`.
+- Database: PostgreSQL 16 (`postgres:16-alpine`).
+- Pin exact versions in lockfiles. Record notable choices in DECISIONS.md through the primary.
+
+## Repository layout and ownership
+
+| Path | Owner |
+|---|---|
+| `backend/**` (app, migrations, tests, pyproject, uv.lock) | Backend agent |
+| `frontend/**` (app, e2e specs, package files, playwright config) | Frontend agent |
+| `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `.env.example`, `.github/**`, `scripts/**`, `README.md`, `infra/**` | Infra/QA agent |
+| `docs/plan/**`, `CLAUDE.md`, `AGENTS.md`, `docs/evidence/**` | Primary |
+
+Agents may read anything and must not edit outside their paths. Request cross-path changes from the primary.
+
+## Runtime shape
+
+- One image. `app` service: `uvicorn app.main:app --host 0.0.0.0 --port 8000` serving `/api/**`, `/webhooks/**` and the built SPA from `FRONTEND_DIST` (default `/app/frontend_dist`) with history fallback to `index.html`. `worker` service: `python -m app.worker`. `migrate` one-shot service: `python -m app.migrate` (advisory-locked Alembic upgrade, then role grants); app and worker depend on it completing successfully.
+- `db`: postgres:16-alpine, named volume, not published to the host by default. An init script creates roles (below). Compose must start with no `.env` file: every variable has a safe local default via `${VAR:-default}` interpolation.
+- Shared private artifact volume mounted at `ARTIFACT_ROOT` (default `/data/artifacts`) on app and worker.
+- Test database: `scripts/test-db.sh up|down|url` runs `postgres:16-alpine` as container `scribe-testdb`, bound to `127.0.0.1:55432`, applying the same role init SQL. Backend tests read `TEST_DATABASE_URL` (superuser, for setup), `TEST_DATABASE_MIGRATION_URL` (scribe_owner) and `TEST_DATABASE_URL_APP` (scribe_app). `scripts/test-db.sh url` prints export lines for all three.
+
+## Database roles and isolation
+
+- `scribe_owner`: owns schema objects, runs migrations. LOGIN, NOSUPERUSER, NOBYPASSRLS.
+- `scribe_app`: runtime role used by app and worker. LOGIN, NOSUPERUSER, NOBYPASSRLS, not owner of any table; granted only needed DML. Every table with `workspace_id` has `ENABLE` and `FORCE ROW LEVEL SECURITY`.
+- Role init SQL lives at `backend/db/init/00-roles.sql` (backend owns it; infra mounts it into `db` and `scribe-testdb`). Local default passwords are development-only literals; production reads from env.
+- Scope is transaction-local only: `SELECT set_config('app.workspace_id', :ws, true)`, `set_config('app.user_id', :uid, true)`. Never session-level `SET`. RLS policies compare `workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid`. Missing scope returns zero rows / rejects writes.
+- Identity tables (`app_user`, `channel_identity`, `otp_challenge`, `web_session`, `invite` token lookup) are reached only through the identity service module. `membership` and `workspace` policies also allow rows where the member `user_id` equals `app.user_id`, so `/api/auth/me` can list a user's businesses without a workspace scope; use a `SECURITY DEFINER` helper owned by scribe_owner to avoid recursive policies.
+- Composite foreign keys: every domain table has `UNIQUE (workspace_id, id)`; references use `(workspace_id, x_id) REFERENCES t (workspace_id, id)`.
+- Journals: deferred constraint trigger (`DEFERRABLE INITIALLY DEFERRED`) asserts each posted journal has at least two lines and sum(debit) = sum(credit) > 0.
+
+## Wire conventions
+
+- JSON. Money fields end in `_paise` and are base-10 integer strings (`"408000"`). Quantities, rates (`rate_rupees`) and percents are exact decimal strings. Business dates `YYYY-MM-DD` (Asia/Kolkata); timestamps UTC ISO-8601 with `Z`. IDs are UUID strings; display refs are short strings (`F-104`, `B-031`, `L-0012`, `R-0007`).
+- Errors: `{"error": {"code": "<stable_snake_case>", "message": "<plain language>", "details": {}}}`. Status semantics: 401 `not_authenticated`; 403 `forbidden` (missing capability); 404 `not_found` (also for other-business IDs; never reveal existence); 409 `stale_revision` | `preview_changed` | `draft_expired` | `draft_not_confirmable` | `workspace_mismatch` | `insufficient_stock`; 422 `validation_failed` with `details.fields: {field: message}`; 429 `rate_limited`; 503 `provider_unavailable` with `details.provider`.
+- Auth cookies: `ts_session` (HttpOnly, SameSite=Lax, Secure when `APP_ENV=production`, opaque random token; DB stores SHA-256 only). CSRF: double-submit cookie `ts_csrf` (readable) set by any GET under `/api/` when missing; every mutating `/api/**` request must send header `X-CSRF-Token` equal to the cookie, and `Origin` (when present) must match `APP_BASE_URL` or the request host. Mismatch → 403 `csrf_failed`.
+- Workspace scope: workspace-scoped routes require header `X-Workspace-Id`. The server verifies current active membership and capability every request; the header selects, never grants. Draft operations act on the draft's own stored workspace; if the header differs → 409 `workspace_mismatch`.
+
+## Endpoints (slice 1)
+
+### Platform
+- `GET /api/health` → `{"status":"ok"}` (liveness, no DB).
+- `GET /api/ready` → 200/503 `{"status":"ready"|"not_ready","database":bool,"migrations":"<alembic head>"|null,"worker":{"last_heartbeat_at":ts|null,"healthy":bool}}`.
+- `GET /api/config` → `{"app_env":str,"providers":{"sms":{"configured":bool,"provider":"twilio"|"log"|null,"label":str},"speech":{"configured":bool},"model":{"configured":bool},"whatsapp":{"configured":bool}},"sample_mode_available":true}`. No secrets.
+
+### Auth
+- `POST /api/auth/otp/request` `{"phone":"+919812345678"}` → 202 `{"challenge_id","expires_at","resend_available_at"}`. Same response shape whether or not the phone is known. 503 `provider_unavailable` when no SMS adapter is configured. 429 `rate_limited`. 422 for an invalid E.164 Indian/international number.
+- `POST /api/auth/otp/verify` `{"challenge_id","code"}` → 200 `Me` and sets cookies. Wrong/expired/consumed/attempts-exhausted all → 400 `otp_invalid` (generic). Max 5 attempts, 10-minute expiry, single use, resend no sooner than 30 s, per-phone and per-IP hourly caps.
+- SMS adapters: `twilio` (Twilio Verify: Twilio generates and checks the code), `log` (only when `APP_ENV != production`; app generates a random 6-digit code, stores an HMAC digest with `OTP_HMAC_SECRET`, logs the code at WARNING labelled `DEV OTP`), `test` (in-memory, tests only). Unset → unavailable. There is never a fixed or universal code.
+- `POST /api/auth/logout` → 204; revokes the session row, clears cookies.
+- `GET /api/auth/me` → 200 `Me` | 401.
+  - `Me = {"user":{"id","display_name":str|null,"phone_masked":"+91******4567","preferred_language":str|null,"is_sample":bool},"memberships":[{"membership_id","workspace_id","workspace_name","role_preset":"owner"|"sales"|"payments"|"trusted","capabilities":[str],"is_sample":bool}]}`.
+- `POST /api/sample/session` → 200 `Me`. Creates a fresh fictional sample user and sample workspace (`is_sample=true`, name `Sample Mandi Traders (fictional)`), seeded with fictional parties and explicit sample charges labelled as sample. Sample sessions can only resolve memberships in sample workspaces, and real sessions never in sample ones (server enforced, plus `workspace.is_sample` check in the membership resolver). Rate-limited per IP.
+
+### Capabilities
+`owner`: all of `record_arrivals, record_sales, record_payments, settle, manage_parties, merge_parties, amend_finalised, close_day, manage_settings, manage_staff, view_reports`. `sales`: `record_arrivals, record_sales, manage_parties`. `payments`: sales + `record_payments, settle`. `trusted`: payments + `amend_finalised`. Independent broker workspace owner = owner.
+
+### Workspaces
+- `POST /api/workspaces` (authenticated real user) body:
+  ```json
+  {"business_name":"Sharma Traders","mandi_city":"Azadpur, Delhi","shop_ref":null,
+   "configuration":"commission_agent","preferred_language":"hi","day_close_reminder_time":"20:00",
+   "charges":{
+     "commission":{"payer":"farmer","farmer_percent":"6","buyer_percent":"0"},
+     "labour":{"basis":"per_unit","payer":"farmer","rate_rupees":"5.00","unit":"crate"},
+     "transport":{"basis":"per_lot_confirmed","payer":"farmer"}}}
+  ```
+  `configuration`: `commission_agent` | `independent_broker`. `commission.payer`: `farmer` | `buyer` | `both` | `none`; percents must agree with payer (zero on a non-paying side; `none` ⇒ both zero; explicit `"0"` allowed). `labour.basis`: `none` | `per_unit` (needs `rate_rupees`, `unit`) | `flat_per_lot` (amount confirmed per lot). `transport.basis`: `none` | `per_lot_confirmed`. Every charge block is required — no defaults are filled server-side. Languages: `hi, en, te, ta, mr, pa, bn`. → 201 `Workspace`; creator becomes `owner`.
+- `Workspace = {"id","business_name","mandi_city","shop_ref","configuration","timezone":"Asia/Kolkata","preferred_language","day_close_reminder_time","charges":{...as above},"setup_status":"active","is_sample":bool,"settings_version":int,"created_at"}`.
+- `GET /api/workspaces/{id}` → `Workspace` (member). `PATCH /api/workspaces/{id}/settings` (owner, `manage_settings`) partial body + `expected_settings_version` → `Workspace`; audited; never rewrites existing lot charge snapshots.
+
+### Staff (modelled now; full journeys in slice 4)
+- `POST /api/invites` (`manage_staff`) `{"phone","role_preset"}` → 201 `{"invite_id","token","invite_url","expires_at"}` (token shown once; DB stores hash; 7-day expiry).
+- `POST /api/invites/{token}/accept` → 200 `Me`; only when the session's verified phone equals the invite's intended phone and the invite is unexpired/unaccepted/unrevoked; otherwise 404.
+- `GET /api/workspaces/{id}/memberships` (`manage_staff`) → `{"items":[{"membership_id","user":{"id","display_name","phone_masked"},"role_preset","status":"active"|"revoked","created_at"}]}`.
+- `PATCH /api/memberships/{id}` (`manage_staff`) `{"role_preset"?, "status"?: "revoked"}`; owner cannot revoke the last owner. Takes a row lock on the membership (serializes with confirmations).
+
+### Drafts (shared)
+- `Draft = {"id","workspace_id","kind":"party_create"|"lot_intake"|"lot_arrival"|"opening_balance","status":"awaiting_confirmation"|"blocked"|"committed"|"cancelled"|"expired"|"superseded","revision":int,"preview_hash":str,"expires_at":ts,"payload":{...},"preview":{"summary":str,"effects":[...],"journal_lines":[{"account","party_ref":str|null,"debit_paise","credit_paise"}],"warnings":[str],"missing_fields":[str],"candidates":[Party]?,...kind-specific},"can_confirm":bool,"receipt":Receipt|null,"created_at"}`.
+- `status=blocked` when `missing_fields` is non-empty; `can_confirm=false`.
+- `GET /api/drafts/{id}`; `PATCH /api/drafts/{id}` `{"expected_revision":int,"patch":{...payload fields}}` → new revision, new hash, new 30-minute expiry, old revision superseded; stale → 409 `stale_revision`.
+- `POST /api/drafts/{id}/confirm` `{"revision":int,"preview_hash":str,"idempotency_key":str}` → 200 `{"receipt":Receipt,"draft":Draft}`. Replay of the same key/draft returns the same receipt with 200. Expired → 409 `draft_expired` (content kept). Recomputed preview differs → 409 `preview_changed` with `details.draft` = refreshed draft at a new revision.
+- `POST /api/drafts/{id}/cancel` → `Draft` (no economic effect).
+- `Receipt = {"id","short_ref":"R-0007","draft_id","kind","business_event_id","summary":str,"created_at","result":{"party":Party}|{"lot":Lot}|{"opening_balance":{...}}}`.
+- Confirmation transaction order (one DB transaction): resolve membership with `FOR SHARE` lock → lock draft `FOR UPDATE` → existing receipt? return it → check revision/hash/expiry/capability → lock affected aggregates in stable order (lot rows by id, then party rows by id) → recompute preview and compare hash → insert business_event, quantity movements, journal + lines, domain rows → mark draft committed → insert receipt, audit_event, outbox row → commit.
+
+### Parties
+- `Party = {"id","short_ref","display_name","original_script_name":str|null,"roles":["farmer"|"buyer"],"locality":str|null,"description":str|null,"phone":str|null,"aliases":[str],"version":int,"created_at"}`. Farmer refs `F-101…`, buyer `B-001…`, dual-role uses its first role prefix.
+- `GET /api/parties?q=&role=` → `{"items":[Party]}`; search over normalised display name, original script, aliases, locality, phone digits; case/diacritic-insensitive.
+- `POST /api/parties/drafts` `{"display_name","original_script_name"?,"roles","locality"?,"description"?,"phone"?,"aliases"?}` → 201 `Draft(kind=party_create)`. `preview.candidates` lists same-normalised-name or same-phone parties. If a same-name candidate exists and neither locality nor description is given, `missing_fields=["locality"]`. Confirming creates a new party; using an existing candidate is a client choice that cancels the draft. Never merges.
+
+### Lots and arrivals
+- Units: `crate`, `peti`, `bag` (whole counts) and `kg`, `quintal` (decimals up to 3 places). Quantity > 0.
+- `POST /api/lots/drafts` `{"farmer_id","crop","quantity","unit","advance_context":{"kind":"none"|"existing"|"new_cash","amount_paise"?: str},"transport_paise"?: str,"labour_flat_paise"?: str}` → `Draft(kind=lot_intake)`. `transport_paise` required (may be `"0"`) when transport basis is `per_lot_confirmed`; `labour_flat_paise` required when labour basis is `flat_per_lot`. Labour per_unit with a different unit than the lot → `missing_fields` (no conversion). `advance_context.kind=existing` only notes an already recorded advance (no posting); `new_cash` posts Dr farmer_advance_receivable / Cr cash for that amount. Preview: `{"proposed_lot_ref","farmer":Party,"crop","quantity","unit","charge_snapshot":{...},"handling_charges":[{"category":"labour"|"transport","payer","basis","amount_paise"}],"stock_before":"0","stock_after":"40","journal_lines":[...]}`.
+- `POST /api/lots/{id}/arrivals/drafts` `{"quantity","transport_paise"?}` → `Draft(kind=lot_arrival)`; separate arrival + movement, never overwrites intake; labour per_unit applies to the new quantity.
+- `Lot = {"id","short_ref","farmer":{"id","short_ref","display_name"},"crop","unit","status":"open","received_quantity","available_quantity","arrivals":[{"id","quantity","confirmed_at","receipt_ref"}],"charge_snapshot":{...},"created_at"}`.
+- `GET /api/lots?status=&q=` → `{"items":[Lot]}`; `GET /api/lots/{id}` → `Lot`.
+- Handling charge postings follow the accounting matrix (farmer-borne: Dr farmer_payable / Cr labour_payable or transport_payable). Zero charges and no advance → stock-only event, no journal.
+
+### Opening balances
+- `POST /api/opening-balances/drafts` `{"party_id","kind":"buyer_receivable"|"farmer_advance"|"farmer_payable","amount_paise","effective_date","source_note"}` → `Draft(kind=opening_balance)`; posts against `opening_balance_control` per the matrix; amount > 0; effective_date not in the future.
+- `GET /api/parties/{id}/balances` → `{"party_id","balances":{"buyer_receivable_paise","farmer_payable_paise","farmer_advance_paise","party_credit_paise"},"opening_status":"known"|"unknown"}` (signed strings; `unknown` until an opening entry or explicit "none" is recorded — `POST /api/opening-balances/none` `{"party_id"}` marks it known-zero, audited).
+
+### Operations
+- `job` and `outbox` tables with lease/attempt/backoff/`next_attempt_at`; worker claims with `FOR UPDATE SKIP LOCKED`, writes a heartbeat row every 10 s, and handles a `noop`/`receipt_outbox` kind in slice 1 (marks receipt outbox rows `delivered_internal`).
+- Local artifact adapter: `put(workspace_id, bytes, content_type) -> artifact row (sha256, size, path)`; files under `ARTIFACT_ROOT/<workspace_id>/<uuid>`; never served publicly.
+
+## Accounts (ledger codes)
+`cash`, `upi`, `bank`, `buyer_receivable`, `farmer_payable`, `farmer_advance_receivable`, `commission_income`, `labour_payable`, `transport_payable`, `fee_receivable`, `party_credit`, `opening_balance_control`. Party dimension on receivable/payable/advance/credit lines.
+
+## Acceptance tests owned in slice 1
+S1-01…S1-11 from 01-foundation.md. Backend: S1-02…S1-10 against real PostgreSQL using `scribe_app` for runtime assertions (no SQLite). Frontend/Playwright: S1-11 plus journeys 1–5 against the built app and real PostgreSQL. Infra: S1-01 fresh no-`.env` start and CI wiring.

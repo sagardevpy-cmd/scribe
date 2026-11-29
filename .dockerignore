@@ -1,0 +1,36 @@
+# Allowlist: only backend and frontend sources enter the build context.
+*
+!backend/
+!frontend/
+
+# Secrets and local env files never enter the context (including .env.example).
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/credentials*.json
+
+# Local tooling, caches and build output
+**/.git
+**/.DS_Store
+**/__pycache__/
+**/*.py[cod]
+**/.venv/
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/.hypothesis/
+**/.coverage
+**/htmlcov/
+**/node_modules/
+**/dist/
+**/*.sqlite
+**/*.db
+
+# Tests and test artefacts are not part of the runtime image
+backend/tests/
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/coverage/
+frontend/playwright/.cache/

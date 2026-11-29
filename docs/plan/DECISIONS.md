@@ -1,0 +1,40 @@
+# Decision log
+
+| ID | Decision | Basis |
+|---|---|---|
+| D01 | Frontend and backend share sagardevpy-cmd/scribe | User instruction |
+| D02 | Development integrates on feat-scribe-system before application work | User instruction |
+| D03 | Exactly five end-to-end slices; primary uses multiple sub-agents | User instruction |
+| D04 | Normal development without OpenSpec | User instruction |
+| D05 | Python FastAPI and Python Google ADK; React/Vite/Tailwind | Supplied design |
+| D06 | Sarvam STT and Gemini interpretation | User instruction and supplied design |
+| D07 | Neon PostgreSQL and private R2 artifacts | User instruction |
+| D08 | Cloudflare Containers runtime with durable edge orchestration | User selected in clarification |
+| D09 | Attached pack contains current hackathon rules | User confirmed in clarification |
+| D10 | Complete web workflow independent of WhatsApp | Supplied design |
+| D11 | Phone SMS OTP; optional separately proven WhatsApp identity link | Supplied design |
+| D12 | Separate fees for farmer and buyer when both pay | Confirmed source policy |
+| D13 | Default collection allocation is oldest eligible debt first, editable in preview | Confirmed source policy |
+| D14 | Recover advances only up to positive available proceeds; carry remainder | Confirmed source policy |
+| D15 | Draft revision validity is 30 minutes; expire without deleting content | Confirmed source policy |
+| D16 | Short voice notes up to 30 seconds; maximum 10 instructions; never silently truncate/partially post | Confirmed source policy |
+| D17 | Integer paise; exact decimals; Asia/Kolkata business days | Confirmed source policy |
+| D18 | No implicit crate/bag weight conversion | Confirmed source policy |
+| D19 | Trusted munim amendment notifies owner; close-day remains owner-only | Confirmed source policy |
+| D20 | Farmer phone optional; explicit charge choice including zero | Confirmed source policy |
+| D21 | Local fixed app port 8000, bound to 0.0.0.0 inside image | Planning choice; source requires fixed port but names no number |
+| D22 | No automatic AI authorship/co-author credits | User instruction |
+| D23 | Source model strings are candidates; verify availability and pin a compatible release | Source integration rule |
+| D24 | API money uses explicitly named paise integer strings; rates/quantities use exact decimal strings | Technical contract clarification; ledger still stores integer paise |
+| D25 | Opening entries use a balancing control; unallocated receipt excess uses a party-credit liability | Technical posting clarification of existing opening/excess-credit policy; no new income/cash event |
+| D26 | Required duplicate merge, all 18 WEB cases and F-10 remain in scope | Source I-10, WEB-01…18 and F-10; repairs conditional/count wording |
+| D27 | Web confirmation responds saved after commit; webhook success acknowledges durable intake before asynchronous shared posting | Clarifies channel transport timing while retaining one domain controller |
+| D28 | Line gross rounds once to paise using ROUND_HALF_UP; cumulative commission still follows the source's separate whole-INR rule | Labelled technical default for an unspecified line-rounding detail; snapshot policy |
+| D29 | After each slice passes, open a PR from feat-scribe-system to main and merge it; then continue on feat-scribe-system synced with main. Supersedes the plan's "never merge main" rule | User instruction, 2026-11-29 |
+| D30 | SMS OTP uses Twilio Verify on trial credit (free; trial sends only to verified numbers). A `log` adapter writes codes to the server log only when APP_ENV is not production and SMS_OTP_PROVIDER=log; unset provider means login unavailable, never a universal code | User asked for the free option, 2026-11-29 |
+| D31 | Authorised paid spend is zero. Cloudflare Containers requires Workers Paid, so hosted Python on Containers is blocked; the free hosting route is re-decided with the user before slice 5. Neon free tier for hosted Postgres; R2 free tier only if it activates without charges | User instruction, 2026-11-29 |
+| D32 | Backend follows pragmatic Clean Architecture per module: domain (pure) / application (use cases + Protocol ports) / infrastructure (SQLAlchemy UoW, provider adapters) / api (thin routers), composition root wiring; enforced by import-linter in CI. DB-level guarantees (RLS, locks, deferred journal check) stay in PostgreSQL | User approved, 2026-11-29 |
+| D33 | Neon project wild-waterfall-79026960 (us-east-2, PostgreSQL 18.7): database `scribe` owned by `scribe_owner` (migrations); runtime `scribe_app` is NOSUPERUSER/NOBYPASSRLS; `neondb_owner` (BYPASSRLS) is never used by the app. Direct endpoint used because the pooler hostname does not resolve. Hosted URLs live in .env as NEON_DATABASE_URL / NEON_DATABASE_MIGRATION_URL, not DATABASE_URL, so local Compose keeps its own database. `neon init/deploy` (neon.ts, npm agent tooling) not adopted for this Python app. Local Postgres to be aligned to 18 at slice 1 integration | User supplied Neon, 2026-11-29 |
+
+Append implementation decisions with date, alternatives considered when useful, consequence, verification and any user dependency.
+No paid plan activation or expenditure limit has been supplied. Verify existing account access and ask for a concrete budget decision before activating paid resources.

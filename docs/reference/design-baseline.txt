@@ -1,0 +1,2675 @@
+# TradeScribe supplied design baseline
+
+Source: TradeScribe-Product-and-System-Design.pdf, version 3, 57 pages, supplied 29 November 2026.
+This preserves the complete text extraction across source lines 1–2669. Page markers are retained. Diagram pages 47–57 contain visuals that are not captured by text extraction; their eleven editable diagram sources are in architecture-diagrams.md. It describes a proposed design and pending tests.
+Later user decisions recorded in ../plan/DECISIONS.md override source proposals, including the selected hosting route. Verify concrete provider/SDK versions at integration time.
+
+<PARSED TEXT FOR PAGE: 1 / 57>
+    TradeScribe
+    Product and System Design
+
+    29 November 2026 | Team Dhwani
+
+    A voice-ﬁrst bookkeeping assistant on a complete mobile web app and optional WhatsApp channel, for
+    mandi commission agents, munims and independent brokers.
+
+
+    Runtime decisions
+    Python backend with Google ADK. Sarvam speech-to-text and Gemini interpretation. Cloudﬂare
+    Containers is a proposed deployment route; Vercel remains an alternative. Phone OTP web login,
+    browser microphone and shared records/agent workﬂows. One optional TradeScribe Cloud API number
+    with private business workspaces. Explicit ﬁnancial conﬁrmation. No user pricing or billing in scope.
+
+
+    Included
+         1. Product Requirements
+         2. Business and Hackathon Plan
+         3. High-Level System Design
+         4. Low-Level System Design
+         5. Web, WhatsApp and Provider Setup Runbook
+         6. Acceptance and Scenario Catalogue
+         7. Architecture and workﬂow diagrams
+
+
+    Status
+    Design baseline for implementation review. The application, SMS OTP/browser capture, Meta setup and
+    provider/language tests have not been completed. The user superseded the earlier Wispr API assumption
+    with Sarvam AI.
+
+    Technical defaults and remaining launch checks are labelled in the documents. This pack is not the
+    separate pitch deck required for submission.
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                              1 / 57
+<PARSED TEXT FOR PAGE: 2 / 57>
+    TradeScribe - Product Requirements
+    Version 1.3 | Web and WhatsApp feature parity: 29 November 2026 | Implementation not yet started
+    Owner: Team Dhwani | Former name: Boli se Parchi
+
+
+    1. Product and purpose
+    TradeScribe is a voice-ﬁrst bookkeeping assistant for fruit and vegetable commission-agent businesses
+    and independent brokers, available through a complete mobile web app and WhatsApp. Owners and
+    authorised munims can perform every WhatsApp business workﬂow in the web app using its microphone,
+    text or controls. Both channels use one agent, one permission model and the same authoritative business
+    records.
+
+    WhatsApp is an optional communication channel. A veriﬁed web user can set up and run the business
+    without linking WhatsApp. The web app is a complete product surface, including daily recording,
+    conﬁrmations, corrections, pattis, payments, reports and evidence.
+
+    One conﬁrmed trade updates its linked lot, buyer account and farmer account. The assistant prepares
+    pattis and daily summaries from those records. The product records commercial activity; it does not
+    conduct an auction, ﬁnd buyers, initiate money transfers or certify that a spoken claim is true.
+
+    The business case is reduced repeated entry and reconciliation, clearer amounts to collect and pay, and
+    faster preparation of statements. Real-world time savings, retention and willingness to adopt remain
+    unmeasured. No claim of ﬁrst prize, product-market ﬁt, regulatory compliance or ﬁeld accuracy is made.
+
+
+    2. Conﬁrmed scope and usability
+          • Commission-based selling only. Purchasing stock for resale is outside this release.
+          • Three conﬁgurations: individual commission agent; owner with invited munims; independent broker.
+          • Broker deals support full settlement and fee-only arrangements.
+          • Core daily input is voice through the web microphone or WhatsApp voice notes. Both have text and
+            button alternatives; every WhatsApp business feature must be available on the web.
+          • Website login uses phone OTP by the user's choice. WhatsApp linking is optional and separately
+            veriﬁed.
+          • Sarvam AI Saaras is the selected speech-to-text provider. The user withdrew the earlier Wispr API-
+            access assumption on 29 November; no Wispr runtime integration is required.
+          • Gemini is available for interpretation and action proposals. The backend and agent use Python with
+            Google ADK. Cloudﬂare or Vercel hosting is being evaluated; no deployment is claimed.
+          • Each new sale requires a short preview and explicit user conﬁrmation.
+          • Commission payer may be farmer, buyer or both, deﬁned for the lot/deal.
+          • Hamali/labour and transport are the only additional charge categories.
+          • Lot quantity and unit must be recorded before the ﬁrst sale is posted.
+          • Parties may be created through the website and WhatsApp with conﬁrmation.
+          • Farmers and buyers are records, not application accounts. Farmer delivery is optional.
+          • Owners choose staﬀ permissions through simple presets. Owners and specially authorised munims
+            may amend ﬁnalised records.
+          • The owner explicitly closes the trading day. Scheduled messages are reminders, not automatic
+            closure.
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                              2 / 57
+<PARSED TEXT FOR PAGE: 3 / 57>
+          • Unsold produce is carried forward or returned, chosen per lot.
+          • User pricing, subscriptions and billing are deferred for the hackathon.
+          • Settings must use plain language, sensible defaults and progressive disclosure.
+
+
+    3. People and ownership
+    A mandi is a market containing separate ﬁrms. A TradeScribe business workspace represents one ﬁrm,
+    not the whole market. Its records are isolated from other workspaces.
+
+             Role                                 Purpose                                          Access
+
+      Owner / solo agent     Sets up ﬁrm, records work, controls staﬀ and day-   Full business operations
+                             close
+
+      Sales munim            Captures arrivals and sales                         Sales and relevant assigned records
+
+      Payments munim         Handles daily bookkeeping                           Sales, receipts and farmer payouts
+
+      Trusted munim          Also handles ﬁnancial corrections                   Payments preset plus ﬁnalised amendments
+
+      Independent            Runs own brokerage records                          Owner-level access to own workspace
+      broker
+
+      Farmer / buyer         External party in a transaction                     No application login; optional document
+                                                                                 recipient
+
+
+    Owner and munim identities are separate from party identities. Every staﬀ action is attributable. A solo
+    business can add staﬀ without migrating its ledger. An invitation requires acceptance by the intended
+    veriﬁed user/phone identity through website login or a veriﬁed linked WhatsApp identity. Revocation stops
+    new access and pending conﬁrmations in both channels without erasing prior authorship.
+
+    Presets are the default interface; users do not conﬁgure a permission matrix. Owner-only day-close
+    remains distinct from the trusted amendment capability. An amendment to a closed day does not silently
+    reopen or rewrite its original closure.
+
+
+    4. Channels and the single WhatsApp number
+    Website sessions and linked WhatsApp senders resolve to the same user and business membership.
+    Web access works independently of Meta setup. Linking WhatsApp adds a communication route to an
+    existing account; it does not create another ledger or duplicate permissions.
+
+    TradeScribe operates its own Meta app, messaging account/WhatsApp business account and Cloud API
+    number. Customers use their existing personal WhatsApp accounts to message that number; they do not
+    share a service login or create their own Meta developer apps.
+
+    The backend resolves the veriﬁed sender and active membership before reading business data. If a
+    person has multiple memberships, the assistant explicitly selects the active business and shows its name
+    on previews. With one membership it defaults automatically. No Gemini response, spoken name or
+    supplied workspace ID can change the security scope.
+
+    Do not use a shared group as a bookkeeping boundary. The ﬁrst release supports individual chats.
+    Farmer document delivery is a separate outbound operation, sent from TradeScribe with the source ﬁrm
+    identiﬁed.
+
+
+    5. First-time website setup
+    Step 1 - Sign in and verify the owner's phone with an SMS OTP, independently of WhatsApp.
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                                3 / 57
+<PARSED TEXT FOR PAGE: 4 / 57>
+    Step 2 - Enter business name, mandi/city and optional shop reference.
+
+    Step 3 - Choose commission-agent or independent-broker conﬁguration.
+
+    Step 4 - Enter default commission and its payer; optionally enter labour and transport rules.
+
+    Step 5 - Choose preferred input/reply language and day-close reminder time.
+
+    Step 6 - Optionally enter opening balances, add farmers/buyers or invite munims to their own veriﬁed
+    accounts.
+
+    Step 7 - Open the web assistant, allow microphone access and record a guided sample or ﬁrst arrival.
+    Text and controls remain available.
+
+    Step 8 - Optionally connect WhatsApp through the short-lived website-to-chat challenge, then continue
+    the same business workﬂows there.
+
+    Only business identity, owner veriﬁcation, language and explicit charge choices are required. A zero
+    charge is a legitimate choice; never silently seed demonstration rates into a real ﬁrm. Selling prices are
+    spoken per sale, not conﬁgured during onboarding.
+
+    The website provides the full daily voice assistant plus transaction review, search, exports, staﬀ settings
+    and correction evidence. Users choose the assistant or a relevant record screen rather than navigating an
+    analytics dashboard for each sale. A no-key reviewer mode starts locally with isolated ﬁctional data and
+    clearly labelled examples; it is separate from real phone veriﬁcation and real business access.
+
+
+    6. Party identity
+    Each business has stable party IDs and short references, e.g. F-104 and B-031. A farmer proﬁle contains
+    name, village/locality or another distinguishing description, aliases and optional contact details. A buyer
+    proﬁle contains a name, optional shop/business description and optional contact details.
+
+    Name and phone number are not unique identity keys. Families can share phones, people can share
+    names, and one party can have farmer and buyer roles. Store original script, aliases and normalised
+    search forms while preserving the display name.
+
+    For a new party: extract a proposed proﬁle, ask for missing distinguishing details, show a preview and
+    require conﬁrmation. Similar proﬁles trigger a choice between the existing person and a new person.
+    Never silently merge records. Proﬁle merging is a reviewed owner operation with preserved references,
+    not a model decision.
+
+    No farmer phone is required for recording a lot. Direct WhatsApp delivery requires a conﬁrmed destination
+    and applicable messaging permission/window. Do not collect government identity documents for the
+    prototype.
+
+
+    7. Lot arrival
+    Example: "Naya lot, Ramesh, Baldi gaon, tamatar, chaalees crate, advance do hazaar." Resolve the
+    farmer ﬁrst. Create a lot draft with crop, incoming quantity, unit and charge-rule snapshot. If an advance is
+    mentioned, distinguish a previously recorded advance from a new cash advance; ask if ambiguous. Never
+    automatically create a second advance because a user repeats the sentence.
+
+    Conﬁrm the lot before posting its arrival and conﬁgured handling charges. Allow multiple lots for the same
+    farmer and crop; identify them with a short lot reference. Additional deliveries are separate conﬁrmed
+    arrival movements, not an overwrite of crates_in.
+
+    Supported quantity concepts include crates, petis and bags as counts, and kg/quintals as weight. A bag/
+    crate has no implicit weight. A sale price must state or inherit an explicitly recorded price unit. Fractional
+    quantities are allowed for weight; container counts use whole units unless the business explicitly enables
+    partial units.
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                   4 / 57
+<PARSED TEXT FOR PAGE: 5 / 57>
+    8. Sale and conﬁrmation
+    Example: "Ramesh ka tamatar, barah crate, teen sau chalees, Salim bhai, udhaar." The assistant
+    resolves the lot and buyer, extracts quantity/rate/unit/payment mode, checks availability and computes
+    totals in code.
+
+    Preview: "Vijay Agency | S-104 | Ramesh F-104 / Lot L-072 -> Salim B-031 12 crates x INR 340 = INR
+    4,080 | credit After saving: 28 crates left; Salim due INR 10,580. Conﬁrm / Change / Cancel"
+
+    The business name, reference, amount and payment mode must be visible. The conﬁrmation request
+    appears as a web card or WhatsApp message with the same draft reference and revision. Web buttons
+    and voice conﬁrmations use the same conﬁrmation service. WhatsApp/device settings and browser
+    permissions govern optional audible alerts; neither is proof of saving.
+
+    Only an authorised conﬁrmation of the current preview revision posts it. Buttons carry opaque draft/
+    revision references. A spoken "pakka" or "haan" is accepted only if the target is unambiguous; otherwise
+    ask which preview. Multiple notes can produce several drafts, each independently identiﬁable. A new note
+    never cancels or conﬁrms another by inference alone.
+
+    Before commit, recheck membership, permission, draft version, day state and stock. An intervening sale
+    by another munim can invalidate availability. Recompute and show a fresh preview; do not commit a
+    materially changed result under an old conﬁrmation.
+
+    Cash mode records both sale and its matching receipt atomically. Credit mode creates an amount to
+    collect. A payment notiﬁcation, bank screenshot or WhatsApp delivery tick is evidence, not automatic
+    bank veriﬁcation.
+
+
+    9. Incomplete and changing instructions
+          • Missing rate: retain draft and ask only for the rate.
+          • Unknown farmer/buyer: create a proposed proﬁle or show candidates, then continue the original
+            draft.
+          • "Rate teen sau tees": patch the explicitly referenced draft, recompute totals and issue a new
+            preview.
+          • "Kharidar Pappu": change the buyer only after identifying the target and resolving Pappu.
+          • "Cash": changing credit to paid cash requires a preview of its receipt eﬀect.
+          • "Galat, hatao": cancel a draft. If already posted, propose a reversal/amendment subject to
+            permissions.
+          • "Previous one": use an explicit reply or show recent references when there is more than one
+            plausible target.
+          • Several instructions in one note: split into identiﬁable proposals; clarify dependent references.
+          • Silence/unusable audio: keep source evidence, request a fresh note and oﬀer text/button entry.
+          • Repeated wording with a diﬀerent message ID: ask whether it is another sale when a duplicate is
+            suspected.
+          • An oﬄine note delivered after day-close: show its date issue and request authorised treatment; do
+            not silently backdate it.
+
+    The entire interaction can be reviewed as source message -> transcript -> interpretation -> draft revisions
+    -> conﬁrmation -> posted event -> documents/delivery. Transcription formatting and name correction are
+    not evidence of correct ﬁnancial intent.
+
+
+    10. Money, fees and payments
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                     5 / 57
+<PARSED TEXT FOR PAGE: 6 / 57>
+    Keep buyer receivables, farmer amounts payable, advances, business cash/bank movements,
+    commission income and labour/transport liabilities distinct. Farmer payouts may occur before buyers pay.
+    Recording a payout is not initiating a transfer.
+
+    Commission settings are captured per lot/deal. Conﬁrmed policy: when both parties pay, conﬁgure each
+    side's fee separately. Show each side explicitly in the preview; do not assume a 50/50 allocation or
+    charge one combined fee twice.
+
+    Hamali may use a conﬁgured per-unit rate or conﬁrmed lot amount. Transport uses a conﬁrmed lot
+    amount. These categories may be disabled. Expenses/third-party liabilities must not be labelled
+    commission income.
+
+    Buyer collection example: "Salim ne paanch hazaar diye." Preview identiﬁes buyer, amount, mode and
+    allocation. Post a receipt only after conﬁrmation. Partial collections are allowed. Conﬁrmed default: oldest
+    eligible debt ﬁrst when no target is speciﬁed. Show the allocation in the preview and allow the user to
+    change it before conﬁrmation; allocation changes remain auditable.
+
+    Farmer advances are separately recorded actual payments. Recover an advance once against an
+    explicitly identiﬁed settlement, up to available positive net proceeds; carry the unrecovered balance
+    forward. A repeated patti cannot recover it again. If an outgoing amount exceeds payable, explicitly ask
+    whether the excess is a new advance; do not silently change its economic meaning.
+
+    Opening balances require conﬁrmation, an eﬀective date and an opening-entry source. Their absence is
+    shown as unknown/unveriﬁed, not as proof that all prior debts are zero.
+
+
+    11. Lot closure and pattis
+    Lot closure is an explicit conﬁrmed command. Check unresolved messages, pending drafts, ﬁnal quantity
+    disposition and charge completeness. A fully sold lot can be closed; a partially sold lot may be closed after
+    its remainder is explicitly returned. Carried lots remain open.
+
+    Lot patti contains business identity, party/lot references, crop, quantity movements, parcel details, gross,
+    farmer-side commission, labour, transport, advance recovered, previous payments, net and remaining
+    amount payable. Buyer-side commission is identiﬁed separately; it must not reduce the farmer's proceeds
+    unless agreed.
+
+    Daily farmer patti consolidates postings/settlements for the business day, previous document references
+    and payments without posting them again. If lots remain open, label the document a daily statement with
+    open lots; it must not falsely declare full lot settlement.
+
+    Issue immutable document versions with a stable serial and revision. Document creation and delivery do
+    not change ﬁnancial balances. Finalisation/recovery is its own conﬁrmed accounting action; rendering a
+    PDF is a read operation.
+
+    Default delivery is to the requesting authorised business user. "Send to farmer" shows the selected
+    destination and document revision for conﬁrmation. Delivery failure leaves accounting intact and oﬀers
+    PDF download/resend. No delivery receipt is proof the farmer accepted or received money.
+
+    A fee-only broker gets a brokerage statement identifying the underlying trade and fees. It must clearly say
+    direct settlement is between buyer and farmer and must not claim the broker owes the entire farmer sale
+    proceeds.
+
+    Print/PDF is the guaranteed prototype document path. Thermal hardware support is optional and must be
+    tested on actual hardware. Audio read-out uses a separately validated Sarvam Bulbul adapter. STT and
+    TTS coverage are tested independently. The PDF remains available if optional audio generation fails.
+
+
+    12. Day-close and reports
+    Use Asia/Kolkata as the conﬁrmed default timezone. A business day is an explicit record; midnight alone
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                6 / 57
+<PARSED TEXT FOR PAGE: 7 / 57>
+    does not mutate it. The owner chooses the reminder time during setup; no unchosen time is assumed.
+
+    Day-close shows: unprocessed messages, pending conﬁrmations, unresolved parties, unsold lots, cash/
+    collection totals and unissued documents. Require resolution of pending ﬁnancial drafts and a disposition
+    for each remaining lot. Source-processing failure can be explicitly excluded by the owner with reason and
+    a visible exception, never marked as processed.
+
+    Owner conﬁrms closure. Create an immutable close snapshot, per-lot carry/return actions and daily
+    statement references. A repeated close request is idempotent. Routine postings into the closed day are
+    blocked. Authorised corrections create linked amendments and revised summaries, preserving the
+    original close.
+
+    Report deﬁnitions:
+
+          • Sales: underlying produce trade value, labelled separately for fee-only deals.
+          • Commission earned: posted commission accruals/adjustments for the day.
+          • Collections: actual recorded money received, by mode.
+          • Farmer payouts: actual recorded money paid, by mode.
+          • Buyer dues: closing amount still to collect.
+          • Farmer payable: closing amount still owed, separately from advances outstanding.
+          • Cash position: opening veriﬁed cash plus recorded inﬂows minus outﬂows; ﬂag incomplete opening
+            balances.
+          • Open lots: carried quantities by farmer and crop.
+
+    A farmer's return of produce is not a sale or a cash payment.
+
+
+    13. Multilingual and accessibility
+    Desired coverage is Indian languages. Initial actual-speaker tests: Hindi/Hinglish, Telugu, Tamil, Marathi,
+    Punjabi and Bengali. Distinguish input transcription, numeric interpretation, party matching, reply
+    language, PDF script and optional audio output in the coverage matrix.
+
+    Persist language preferences per user and document recipient. Use language hints and business
+    dictionaries when supported. Store original and interpreted text. Render native-script PDFs with fonts and
+    shaping that have been tested. Avoid forcing English spelling for names.
+
+    Test Hindi fractions/numbers, English digits, mixed-language terms, accents, crop aliases and unit
+    aliases. Never claim "all Indian languages supported" solely from a provider's advertised language list. A
+    failed/unvalidated language is visibly pending validation, with a supported alternative oﬀered.
+
+    Keep messages short, one missing-information question at a time, large buttons where available, clear
+    draft/saved labels and consistent references. Text/voice corrections are equally available. Do not require
+    a dashboard to complete the daily ﬂow.
+
+
+    14. Failure, evidence and trust requirements
+          • Acknowledgement means received durably; a saved receipt means posted. Distinguish them.
+          • Unknown senders get onboarding help only, not another business's balances.
+          • Provider outage leaves retryable pending work; never invent a transcript or posting.
+          • Duplicate webhooks, process crashes and repeated conﬁrmations must not duplicate ﬁnancial
+            eﬀects.
+          • Expired previews are retained but require a rebuilt current conﬁrmation.
+          • Human-entered evidence can be incorrect; preserve it without treating it as independent
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                7 / 57
+<PARSED TEXT FOR PAGE: 8 / 57>
+             veriﬁcation.
+          • Staﬀ removal immediately blocks pending actions; concurrent stock checks run again on commit.
+          • Original audio is retained through the pilot. Production retention/consent/deletion policy is a go-live
+            decision, not an indeﬁnite-storage promise.
+          • Signed document links expire; exports are access-controlled and auditable.
+          • No secrets, real customer data or production audio are committed to the public repository.
+
+
+    15. Hackathon acceptance
+    The original ﬁxture must produce gross INR 13,220, commission INR 793, labour INR 200, advance
+    recovery INR 2,000 and net payable INR 10,227; Salim due after his sale INR 10,580. Test corrections on
+    a separate ﬁxture or restore the rate before comparing the baseline.
+
+    Acceptance also requires:
+
+         1. New owner can create/verify business and invite a munim.
+         2. Two shops messaging one service number cannot read or aﬀect each other.
+         3. Real web microphone audio and a real WhatsApp voice note both pass through Sarvam and
+            Gemini to their respective previews using the same business services.
+         4. Partial notes and re-spoken ﬁelds update the intended draft.
+         5. No balance changes before conﬁrmation; replay causes no duplicate eﬀect.
+         6. Concurrent sales cannot oversell a lot.
+         7. Cash/credit, buyer/farmer fees, advances, partial receipts and payouts reconcile.
+         8. Both broker arrangements have correct separate accounting.
+         9. Both patti views use the same postings.
+        10. Owner/trusted-munim amendments preserve previous documents and history.
+        11. Carry/return actions, explicit day-close and reminders behave correctly.
+        12. Six-language test results are recorded, including failures and corrections.
+        13. Docker Compose starts the main screen with no .env or provider keys.
+        14. No-key samples are clearly labelled, use the same validation/ledger and are not represented as live
+            voice.
+        15. Public repository, <=3-minute YouTube video and a separate pitch PDF meet submission
+            constraints.
+        16. A phone-OTP-veriﬁed user can complete the entire core trading day on the web without connecting
+            WhatsApp.
+        17. All workﬂows in the channel parity matrix below pass on the web; linked users can continue drafts
+            across channels without duplicate ﬁnancial eﬀects.
+
+    Performance targets are goals to measure: webhook durable acknowledgement p95 <1 second; typical
+    voice-note preview p50 <=4 seconds and p95 <=10 seconds after receipt; conﬁrmation posting p95 <1
+    second excluding outbound channel delivery. These are not measured results.
+
+
+    16. Conﬁrmed prototype defaults
+    Sagar conﬁrmed these policies on 29 November 2026. They are agreed product behaviour;
+    implementation and acceptance testing remain pending. Keep technical limits behind the scenes and
+    show plain-language prompts when needed.
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                   8 / 57
+<PARSED TEXT FOR PAGE: 9 / 57>
+              Policy                                                 Conﬁrmed behaviour
+
+      Fees when both           Conﬁgure a separate fee for the farmer and buyer. For example, farmer 2% and buyer 1%; each
+      parties pay              side is shown explicitly.
+
+      Buyer collections        When no debt is named, allocate to the oldest eligible debt ﬁrst. Show the allocation in the
+                               preview; allow changes before conﬁrmation.
+
+      Advance recovery         Recover up to the available positive proceeds. Carry the unrecovered advance forward, with its
+                               balance visible.
+
+      Preview validity         Each preview revision is valid for 30 minutes. Stock, permissions and day status are still checked
+                               at conﬁrmation; expiry never bypasses those checks.
+
+      Expired drafts           Preserve their content. Continuing requires a fresh preview and conﬁrmation against current
+                               facts.
+
+      Voice-note length        Initially accept notes up to 30 seconds. Preserve longer originals and ask for shorter notes; never
+                               silently truncate. A future batch adapter is a separate extension.
+
+      Instructions per note    Maximum 10. Ask the user to split larger batches; do not silently execute only part of an
+                               oversized request.
+
+      Money and time           Use exact rupee/paise calculations and Asia/Kolkata trading-day time.
+
+      Unit conversions         Require an explicitly recorded conversion; never infer kilograms per crate or bag.
+
+      Trusted                  Notify the owner after an authorised munim changes ﬁnalised records. Specially permitted
+      amendments               munims can still act without separate owner approval for every correction.
+
+      Farmer phone             Optional for core records. Direct farmer delivery requires a conﬁrmed destination and applicable
+                               messaging permission.
+
+      Charge setup             Require an explicit charge choice, including zero where appropriate. Never invent or silently
+                               apply sample charges.
+
+
+    Examples: Salim owes INR 3,000 on an older sale and INR 2,000 on a newer sale. A conﬁrmed INR
+    1,000 collection, without a speciﬁed target, reduces the older debt to INR 2,000. Total debt becomes INR
+    4,000.
+
+    If a farmer has INR 1,500 available after fees and INR 2,000 of unrecovered advance, recover INR 1,500,
+    show INR 0 payable now and carry INR 500 of advance outstanding. This does not forgive the remainder
+    or create a second advance.
+
+
+    17. Public-launch readiness checklist
+    These are setup, evidence and policy work items, not unapproved prototype defaults. Their status
+    remains pending until completed.
+
+          • Deﬁne production retention, consent/user notice and deletion policy. Original audio remains
+            retained through the pilot; no indeﬁnite retention is promised.
+          • Verify live SMS OTP login, browser microphone/upload, shared agent ﬂow and authorised web
+            access.
+          • For WhatsApp-enabled deployments, separately verify the service number/Meta eligibility,
+            credentials, linking and real recipient ﬂow.
+          • Verify optional TTS provider, language coverage and numeric pronunciation if read-out is enabled.
+          • Conﬁgure and test eligible reminder templates and the owner's chosen reminder time.
+          • Test backup restoration and actual-speaker language results; record failures as well as successes.
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                                    9 / 57
+<PARSED TEXT FOR PAGE: 10 / 57>
+    Hosting choice and production retention remain open beyond this section. Conﬁrming prototype policies
+    does not certify public-launch readiness. User pricing stays deferred.
+
+
+    18. Complete web app and channel parity
+    This requirement supersedes the earlier website-for-setup-only positioning. Feature parity is a release
+    requirement. Python and Google ADK expose the same business capabilities through web and WhatsApp
+    adapters. Capture, authentication and delivery diﬀer by channel; accounting and permission checks
+    remain shared.
+
+                Business capability                       Mobile web app                          WhatsApp channel
+
+      Register farmer/buyer and resolve         Voice, text or proﬁle controls with      Voice/text and candidate choices with
+      same-name people                          preview                                  preview
+
+      Record lot arrival, units, charges and    Microphone/text or arrival form          Voice/text arrival
+      advance context
+
+      Record cash/credit sales and both         Shared proposal, validation and          Shared proposal, validation and
+      broker arrangements                       conﬁrmation                              conﬁrmation
+
+      Complete missing details or ﬁx one ﬁeld   Speak, type or edit the intended draft   Follow-up voice/text or reply to
+                                                                                         preview
+
+      Conﬁrm/cancel a draft                     Explicit card control or scoped voice    Explicit button or scoped voice/text
+                                                command                                  command
+
+      Record collections, payouts and           Shared permissions and editable          Shared permissions and editable
+      advances                                  allocation preview                       allocation preview
+
+      Query lots, stock, buyer dues and         Ask the assistant or open the            Ask the assistant
+      farmer amounts                            permitted record
+
+      Issue lot and daily pattis                Preview, download and print the          Receive/open the same canonical
+                                                canonical PDF                            PDF
+
+      Play optional farmer read-out             Play/download audio where enabled        Receive the same supported audio
+                                                                                         where enabled
+
+      Request optional farmer delivery          Conﬁrm destination and see delivery      Conﬁrm destination and see delivery
+                                                status                                   status
+
+      Carry/return stock and explicitly close   Same owner-authorised preview and        Same owner-authorised preview and
+      day                                       report                                   report
+
+      Correct posted/issued/closed records      Permission-checked amendment             Permission-checked amendment with
+                                                with history                             history
+
+      Reports, audit, reminders and pending     Assistant, relevant screens and          Requested replies and eligible
+      work                                      notiﬁcation inbox                        outbound notiﬁcations
+
+
+    Owner setup, staﬀ management, invitations, preferences, exports and WhatsApp linking also work on the
+    website. Permissions apply identically across channels. Browser/PDF printing is the baseline; thermal
+    printing remains an optional device adapter.
+
+    Web journey: phone OTP -> select business -> tap/hold Record -> speak and stop/release -> received/
+    processing status -> resolve questions -> review short card -> explicitly conﬁrm -> saved receipt, updated
+    lot and dues. Conversation and record screens share draft/event IDs. No installation is required; PWA
+    installation is optional. Design for a 360-pixel mobile layout with accessible controls and larger-screen
+    support.
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                                 10 / 57
+<PARSED TEXT FOR PAGE: 11 / 57>
+    Start recording only after explicit user action. Show duration/recording state, provide stop/cancel, request
+    supported noise suppression and release microphone tracks afterwards. Oﬀer tap-to-start/stop alongside
+    hold-to-talk. The 30-second and ten-instruction limits apply in both channels. This is short voice input;
+    replies are text/cards, with optional speech output for the farmer read-out.
+
+    After explicit linking, the same user in the same business can start on web, correct on WhatsApp and
+    conﬁrm the current draft revision on either channel. Conversations stay scoped to that user and business;
+    staﬀ do not share one undiﬀerentiated chat. Show source channel and time in authorised history.
+    Corrections anywhere invalidate old conﬁrmations; retries return the same saved receipt. Selecting
+    another business in one tab/chat cannot silently retarget an existing draft.
+
+    Web reminders and trusted-amendment alerts appear in an in-app inbox. WhatsApp copies require linked
+    recipients and eligible messaging rules. Browser push is optional; notiﬁcations remain available on
+    reopening. WhatsApp delivery failure does not block web workﬂows. A shared STT/model outage leaves
+    voice jobs pending in either channel.
+
+    During a browser network interruption, retain unsent audio in a user/business-scoped IndexedDB queue
+    when available. Distinguish locally queued, server received, processing, clariﬁcation, awaiting
+    conﬁrmation, saved and failed. Retry with the original client request ID; unreceived audio never changes
+    the ledger. Re-authenticate if needed, then recheck permissions/day/stock before conﬁrmation. Cached
+    records show last-sync time. Local storage can be cleared/evicted, so it is not a backup or proof of
+    receipt. Shared-device logout clears/hides cached data and explicitly handles unsent recordings.
+
+    Microphone denial, unsupported capture, storage failure or recording interruption oﬀers one clear
+    instruction plus typed entry or authorised audio upload. Test capture over HTTPS and localhost and select
+    a MIME type supported at runtime. Fallbacks do not count as successful microphone tests.
+
+    Phone OTP uses a server-side SMS adapter; provider choice and real delivery remain setup work. Phone
+    veriﬁcation signs in to TradeScribe. The optional website-to-chat challenge separately veriﬁes WhatsApp
+    control. Missing SMS conﬁguration shows a clear status and isolated samples, never a ﬁxed OTP that can
+    access real records.
+
+
+    References
+          • Meta setup: https://developers.facebook.com/documentation/business-messaging/whatsapp/get-
+            started
+          • Phone-number requirements: https://developers.facebook.com/documentation/business-
+            messaging/whatsapp/business-phone-numbers/phone-numbers
+          • Sarvam STT: https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/overview
+          • Sarvam TTS: https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/overview
+          • Gemini structured output: https://ai.google.dev/gemini-api/docs/structured-output
+          • User decisions: ../TradeScribe-Design-Decisions.md
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                11 / 57
+<PARSED TEXT FOR PAGE: 12 / 57>
+    TradeScribe - Business and Hackathon
+    Plan
+    Version 1.3 | Web and WhatsApp parity | 29 November 2026 | Pricing deliberately deferred
+
+
+    1. Positioning
+    A voice-ﬁrst bookkeeping assistant for mandi commission agents, munims and independent brokers, with
+    a complete mobile web app and an optional WhatsApp communication channel. Promise to demonstrate:
+    speak each sale once; after conﬁrmation, the lot, buyer account and farmer statement stay connected.
+
+    The product does not replace the mandi, run auctions or guarantee prices. It records the ﬁrm's work and
+    supports settlement preparation. e-NAM registration counts are ecosystem context, not proof that
+    registered agents need our product.
+
+
+    2. Customer, user and beneﬁciary
+          Conﬁguration            Business customer    Daily users                    Beneﬁt to show
+
+      Solo commission            Individual ﬁrm       Owner          Less repeated entry and quicker statements
+      agent
+
+      Owner with munims          Commission-agent     Owner and      Shared records with attributable actions
+                                 ﬁrm                  staﬀ
+
+      Independent broker         Brokerage business   Broker         Fee/collection tracking appropriate to the deal
+                                                                     mode
+
+
+    Farmers beneﬁt from clearer statements and optional accessible read-outs; buyers beneﬁt from
+    explainable dues. Neither needs an application account.
+
+    The owner need not learn a complex control panel. One business name, charge defaults, language and
+    optional staﬀ presets are enough to begin. Selling rates remain part of each transaction.
+
+
+    3. Starting market and evidence
+    Start with a reachable Hindi-speaking fruit/vegetable mandi, a few commission-agent businesses and their
+    regular munims. Broader multilingual coverage supports later pilots; it is not a substitute for observing
+    work.
+
+    A 2026 government publication lists approximately 1.2 lakh commission agents in the e-NAM network as
+    of February 2026. This is a broad registered population, not the count of active fruit/vegetable customers,
+    unique paying shops or our reachable market.
+
+    Calculate a credible initial market from suitable shops in selected mandis, their present workﬂow, staﬀ
+    access, transaction volume and ability to adopt. Do not multiply all farmers by an imagined subscription.
+    User pricing, monetisation and billing are outside this hackathon design decision.
+
+    No real munim interview or measured time saving has been reported. All workﬂow claims need ﬁeld
+    observation. Avoid implying a pilot, customer endorsement or six-language accuracy result that has not
+    occurred.
+
+
+    4. Competition and diﬀerentiation hypothesis
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                            12 / 57
+<PARSED TEXT FOR PAGE: 13 / 57>
+    Mandi software already advertises lots, pattis, deductions, advances and buyer dues. Existing voice entry
+    claims have also been found. Vendor websites are evidence of an oﬀered product, not veriﬁed retention or
+    quality.
+
+    The hypothesis to test is that concise voice input through web or WhatsApp, ﬁeld-level correction and
+    connected accounting reduce daily eﬀort. Every WhatsApp business workﬂow also works in the web app;
+    channel preference is a pilot observation, not a separate product or ledger. "Agentic" and "WhatsApp"
+    alone are insuﬃcient diﬀerentiation.
+
+    A meaningful comparison observes handwritten capture plus later work, existing typed software, and our
+    complete speaking/review/correction process. Compare total work and residual errors, not microphone
+    speed alone.
+
+
+    5. First-user launch
+         1. Visit or call one accessible vegetable mandi; observe a real lot from arrival through sale, patti and
+            collections.
+         2. Ask a munim to show the repeated work and existing tools. Ask the owner which records matter
+            and who may change them.
+         3. Load a ﬁctional or consented small roster, opening balances and actual agreed charges.
+         4. Ask the munim to perform the core task unaided; retain observations and count corrections.
+         5. Run a limited pilot with clear record-checking expectations; reconcile with the existing book.
+         6. Expand within that mandi through a demonstrably satisﬁed agent or local introduction.
+
+    An earlier two-week pilot idea remains a future plan, not something completed before 30 November.
+    Proposed measures: voice share of entries; ﬁrst-time ﬁeld accuracy; correction turns; residual posted
+    errors; time to patti; time on reconciliation; repeated voluntary use. Accuracy goals are pilot targets, not
+    reported outcomes.
+
+
+    6. Dependency cost and availability
+           Dependency                     Purpose                                     Risk and response
+
+      SMS OTP provider            Independent web sign-in     Delivery costs, outages, abuse and credentials; rate-limit, test real
+                                                              delivery, keep samples isolated
+
+      Meta Cloud API,             WhatsApp input/output       Setup/number eligibility, message rules/costs, outages; complete
+      optional channel                                        web workﬂows remain available
+
+      Sarvam Saaras               Multilingual STT            Audio limits, domain names/noise, credits/rate limits; short notes,
+                                                              retained evidence, clariﬁcation and usage caps
+
+      Gemini                      Structured interpretation   Wrong intent/references, quotas/model changes; schema, server
+                                                              resolution, conﬁrmation and pinned conﬁguration
+
+      Sarvam Bulbul, optional     Farmer statement read-      Language/numeric pronunciation and generation failure; test
+                                  out                         separately, always retain text/PDF
+
+      Hosting/storage             Public callback and         Downtime/data loss; durable jobs, backups and recovery test
+                                  private records
+
+
+    Sarvam's public pay-as-you-go STT currently lists INR 0.49/minute, billed per second, excluding GST.
+    This is an operating dependency, not our selling price. Meta, Gemini, hosting and optional TTS add costs.
+    Measure actual representative use and verify current account rates before presenting estimates.
+
+    The selected runtime is Sarvam plus Gemini. The earlier Wispr API assumption was explicitly superseded
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                                    13 / 57
+<PARSED TEXT FOR PAGE: 14 / 57>
+    by the user's 29 November instruction. Wispr Flow may be used by builders as dictation tooling; it is not
+    required for end-user transcription.
+
+
+    7. Prototype and ﬁnale priorities
+    Core Round 2 sequence: phone-veriﬁed business -> registered farmer/lot -> real web microphone sale ->
+    preview/conﬁrmation -> corrected ﬁeld -> connected dues -> lot/daily statement -> owner day-close.
+    Exercise the same workﬂows through linked WhatsApp and demonstrate one cross-channel continuation.
+    The web app must support the complete sequence without a WhatsApp link.
+
+    Required safety cases: two-business isolation, duplicate conﬁrmation, incomplete note, ambiguous party
+    and oversell rejection. Implement both brokerage modes without confusing fee-only money with full trade
+    collections. Show staﬀ permissions and ﬁnalised amendments with a small second scenario.
+
+    Full design also covers multi-day carry-forward, partial returns/payments, versioned documents, all
+    requested language test dimensions and recovery. Thermal printing and broad integrations must not
+    displace a reliable core. No paid plans or checkout are required.
+
+    Do not claim the full feature list is implemented merely because it appears in the design. The acceptance
+    catalogue marks evidence needed for each claim.
+
+
+    8. Demo and submission
+    Suggested video, <=3 minutes:
+
+          • 0:00-0:20: named user and existing repeated work, labelled illustrative if not ﬁlmed with users.
+          • 0:20-0:45: lot arrival and charge preview.
+          • 0:45-1:35: real voice sales, a ﬁeld correction and saved/remaining/dues results.
+          • 1:35-2:10: farmer patti, gross/deductions/net, optional short read-out.
+          • 2:10-2:35: buyer collection or fee-only contrast with correct amounts.
+          • 2:35-3:00: owner summary, audit trace and clean-start proof.
+
+    Repository: public, original implemented code, docker-compose.yml, ﬁxed exposed app port,
+    .env.example and no secrets; main screen works with no .env. Video: public/unlisted YouTube, <=3
+    minutes. Pitch: separate text-readable PDF, <=30 pages and <=10 MB, covering problem/solution, users/
+    market, dependency costs/availability and launch. Live link: optional, public and representative of the
+    repository. Design documents in this pack are not the pitch deck or a working prototype.
+
+
+    References
+          • Market context: https://newindiasamachar.pib.gov.in/WriteReadData/ﬂipbook/2026/Apr/1st/English/
+            ﬁles/basic-html/page42.html
+          • MandiKhata: https://mandikhata.duttatech.in/
+          • Hackathon: https://hackos.scaler.com/wispr/ (newer dashboard requirements supplied by the user
+            take precedence over conﬂicting public copy)
+          • Sarvam pricing: https://docs.sarvam.ai/api/getting-started/pricing
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                    14 / 57
+<PARSED TEXT FOR PAGE: 15 / 57>
+    TradeScribe - High-Level System Design
+    Version 1.3 | Python + Google ADK; web and WhatsApp parity | 29 November 2026
+
+
+    1. Architecture decision
+    Use a modular monolith with a separate worker process, one PostgreSQL database and private artifact
+    storage. This supports a small hackathon deployment while preserving reliable posting, asynchronous
+    voice processing and business isolation.
+
+    Proposed stack: React/Vite/Tailwind website; Python FastAPI backend with Google ADK for agent
+    orchestration and typed function tools; PostgreSQL; database-backed durable jobs and outbox; FFmpeg
+    for bounded audio conversion; Sarvam Saaras transcription; Gemini structured interpretation; native-
+    script-capable PDF renderer. Pin and verify actual SDK/package versions during implementation.
+
+    Use Google ADK as requested, while keeping its tools bounded to business queries and draft proposals.
+    Persistent ADK sessions complement the ledger; they do not replace it. A vector database and per-shop
+    Meta onboarding are unnecessary for the selected workﬂow. Hosted queue delivery is an infrastructure
+    adapter; local Compose can use PostgreSQL jobs.
+
+    Local evaluation has three principal Compose services: web/API image, worker using the same image,
+    and PostgreSQL. A static frontend build is served by the API/reverse proxy. A persistent shared artifact
+    volume is the prototype storage adapter; private object storage is the hosted target. This is a design, not a
+    claim that the application has been built.
+
+
+    2. System context
+    Actors: owner, invited munim and independent broker, each using web or WhatsApp; optional farmer
+    document recipient. External systems: SMS OTP provider, optional Meta WhatsApp channel, Sarvam
+    Saaras, Gemini and optional Sarvam Bulbul TTS.
+
+    The React/Vite web app is a complete mobile-ﬁrst product with microphone capture, conversation cards,
+    all permitted trading workﬂows, records, reports and notiﬁcations. Phone OTP establishes the web user.
+    WhatsApp is an optional adapter; linking it is unnecessary for operating the web app.
+
+    TradeScribe owns one service-side WhatsApp number for users who choose that channel. Each
+    messages it from their own number. Identity maps a veriﬁed web session or linked sender to one user and
+    membership; the business is selected explicitly. Diﬀerent owners do not need separate Meta apps or
+    service numbers.
+
+    Customers do not share a login, conversation transcript or ledger. Business conﬁdentiality is enforced
+    before data reaches the model and again during mutations. Phone OTP proves login-phone control;
+    optional WhatsApp linking has a separate proof.
+
+    The C4 context, container and component views are in the diagrams appendix and editable Mermaid
+    sources.
+
+
+    3. Components and responsibilities
+          Component                                                   Responsibility
+
+      Web app                 Microphone/text input, complete assistant and trading workﬂows, conﬁrmations, reports,
+                              documents, onboarding, team and preferences
+
+      Phone OTP service       Verify login through an SMS adapter; issue/revoke web sessions independently of WhatsApp
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                              15 / 57
+<PARSED TEXT FOR PAGE: 16 / 57>
+      Web ingress             Accept authenticated text/audio, deduplicate client requests and persist the shared source/job
+                              contract
+
+      Webhook ingress         Verify signatures, persist envelope, deduplicate and acknowledge quickly
+
+      Identity and scope      Resolve web session or linked sender, active business and current permissions
+
+      Durable worker          Fetch media, run bounded processing stages and resume after failure
+
+      Google ADK              Run the Gemini agent with scoped function tools; resolve draft/lot, collect missing ﬁelds and
+      coordinator             propose actions
+
+      Sarvam STT              Convert accepted audio and obtain transcript with allowed context
+      adapter
+
+      Gemini adapter          Return schema-constrained action proposals and references
+
+      Rules and draft         Resolve entities, validate units/availability, compute preview, track revisions
+      service
+
+      Posting service         Apply authorised conﬁrmed business events and balanced journals atomically
+
+      Queries/reports         Read scoped deterministic aggregates; no model-generated arbitrary SQL
+
+      Document service        Render versioned pattis/statements from posted snapshots
+
+      Outbox dispatcher       Persist in-app notiﬁcations and deliver eligible channel previews, receipts, documents and
+                              reminders
+
+      Evidence service        Link original media, transcript, proposal, conﬁrmation and outcome
+
+
+    The agent does not own the ledger. Financial state lives in PostgreSQL and is changed through
+    authorised operations.
+
+
+    4. Shared inbound voice lifecycle
+         1. Web ingress authenticates session, business scope and CSRF, then accepts bounded microphone
+            audio or text. WhatsApp ingress instead veriﬁes raw-body HMAC, service account/number and
+            linked sender.
+         2. Persist the channel-neutral envelope, original input/artifact, idempotent source identity and job
+            before acknowledging receipt. The Cloudﬂare webhook adapter uses its durable edge handoﬀ
+            before consumer insertion; web API receipt follows the authenticated upload/inbox path.
+         3. Worker claims a durable job. Resolve the sender and active membership; unknown senders enter
+            onboarding only.
+         4. Download audio using the provider media reference. Check type, size and duration, retain the
+            original, use a supported original format or convert a bounded copy when necessary.
+         5. Call Saaras v4 with a language hint and a bounded list of scoped keyterms. Retain request
+            metadata, result and processing times without logging secrets.
+         6. Run a Google ADK turn backed by Gemini, with typed proposal/query tools, scoped context and
+            permitted action types.
+         7. Resolve party/lot candidates in code. Validate required ﬁelds, units, stock, settings and day status.
+         8. Create or revise a draft. Commit the draft and outgoing preview to the database/outbox.
+         9. Publish the preview to the user's scoped web timeline and dispatch the originating-channel
+            response. Failed external delivery does not post the draft or hide it from the authorised web user.
+        10. On conﬁrmation, reload current permissions and versions, lock aﬀected state and atomically post.
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                                   16 / 57
+<PARSED TEXT FOR PAGE: 17 / 57>
+        11. Send a saved receipt from the outbox; document generation can run afterwards.
+
+    An upload acknowledgement or webhook success means durable receipt, not completed bookkeeping.
+    Both adapters call the same agent, draft, posting, query and document services. No WhatsApp-only
+    business tool or independent browser accounting implementation is permitted.
+
+
+    5. Conﬁrmation and concurrency
+    A preview has a draft ID, revision, canonical payload hash, permitted actor context and a conﬁrmed 30-
+    minute validity interval. Expired drafts are retained but continuing requires a fresh preview. A button uses
+    an opaque reference; a voice conﬁrmation is ﬁrst tied to a unique pending preview.
+
+    PostgreSQL row locks and aggregate versions protect lots, settlements and drafts. On conﬁrmation, re-
+    evaluate the current availability and economic eﬀect. If intervening work changes the proposed result,
+    return a revised preview rather than silently substituting values.
+
+    Insert the business event, stock movement, journal, allocations, audit event and outgoing saved message
+    in one transaction. Uniqueness of draft/revision/commit identity makes repeated conﬁrmation harmless.
+    Financial commit is exactly-once in eﬀect under a database idempotency key; external providers are not
+    assumed to deliver exactly once.
+
+    A timed-out outbound API call may have been accepted. Record uncertain send state; reconcile status
+    callbacks where possible. A duplicate notiﬁcation is preferable to a duplicated ﬁnancial transaction, but
+    avoid blind repeated sends and preserve the delivery attempt history.
+
+
+    6. Business data boundaries
+    Every domain row carries a workspace ID. Composite foreign keys prevent a sale from referring to
+    another ﬁrm's lot or buyer. Enforce business scope in the application and PostgreSQL row-level security
+    for domain tables, using transaction-local scope and a non-bypass application role.
+
+    Global webhook ingress and identity linking are privileged infrastructure paths with narrow purpose; they
+    cannot answer ledger queries. Workers obtain scope from veriﬁed membership/event routing, not from
+    model output. Never use a globally shared "current business" variable.
+
+    Users may have several memberships, but each chat action has one explicit active scope. Changes to
+    membership/permission take eﬀect at commit, even if the preview was created earlier. Staﬀ removal does
+    not erase historical action evidence.
+
+
+    7. Accounting structure
+    Use domain events with balanced journal postings plus typed subledgers for sales, quantities, allocations
+    and documents. Journals and append-only correction evidence are authoritative; cached balances can be
+    rebuilt and checked.
+
+    Full settlement:
+
+          • Record the produce amount owed by the buyer and gross payable to the farmer.
+          • Apply explicit farmer/buyer commission components and handling/transport charges.
+          • Record cash sale receipts as child events in the same conﬁrmation transaction.
+          • Record buyer collections and farmer payouts separately.
+          • Recover identiﬁed advances once, retaining any outstanding amount.
+
+    Fee-only brokerage:
+
+          • Underlying produce value is informational trade volume.
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                 17 / 57
+<PARSED TEXT FOR PAGE: 18 / 57>
+          • Only the broker's commission receivables/income and actual fee collections enter the broker's
+            ﬁnancial ledger.
+          • Direct buyer-to-farmer amounts are not broker cash or full-sale debt.
+          • The statement explains who settles directly.
+
+    Conﬁrmed ﬁnancial policies: conﬁgure farmer/buyer fees independently when both pay; apply unspeciﬁed
+    collections oldest eligible debt ﬁrst with an editable conﬁrmation preview; cap advance recovery at
+    available positive proceeds and carry the remainder as advance outstanding. INR 1,500 available against
+    INR 2,000 advance means INR 0 payable and INR 500 advance remaining.
+
+    Rendering a patti is never a ﬁnancial posting command. Finalising a settlement, posting its advance
+    allocation and producing its immutable snapshot are separate explicit operations.
+
+
+    8. Documents and day-close
+    Document records contain stable serial, type, subject, source-event set, source snapshot hash, revision
+    and predecessor. A retry uses the same logical document job/revision. PDFs are private; links are short-
+    lived and scoped. Native-script fonts/shaping must be validated per language.
+
+    Day-close is an owner-authorised workﬂow. It reconciles pending work, records return/carry decisions,
+    creates a close snapshot and queues reports. Scheduled reminders cannot close the day. Later
+    amendments link to the closed period and earlier statements, preserving both original and revised reports.
+
+    The same daily farmer statement may list several lot pattis and previously recorded payments. It does not
+    create a second farmer liability, commission deduction or advance recovery.
+
+
+    9. Provider design and limits
+    Meta Cloud API:
+
+          • Development starts with Meta's test resources and conﬁgured recipients.
+          • The public WhatsApp channel requires its own eligible registered number, applicable account/app
+            readiness and real recipient testing; web access is independent.
+          • Webhook callback needs publicly reachable HTTPS with a valid certiﬁcate.
+          • Reminders and direct farmer documents follow current service-window/template rules and recipient
+            permission.
+          • Platform tokens stay on the server. A system-user token replaces temporary test credentials for
+            sustained use.
+
+    Sarvam:
+
+          • Use model saaras:v4 and codemix mode for code-mixed utterances, with a user-language hint and
+            bounded keyterms.
+          • REST supports common formats including OGG/Opus; validate actual WhatsApp media and
+            convert only when needed. Raw PCM requires an explicit codec and 16 kHz input.
+          • Synchronous REST clips are limited to 30 seconds. Preserve longer audio, explain the limit and
+            request shorter notes; a separately enabled batch path may process it asynchronously. Never
+            truncate silently.
+          • The provider documents 22 Indic languages plus English. Validate our six requested languages,
+            number forms and domain names independently.
+          • Retain original audio, transcript and source references. Language-detection conﬁdence is not
+            ﬁnancial-ﬁeld correctness.
+          • Public pay-as-you-go STT is currently listed at INR 0.49 per minute, billed per second, excluding
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                 18 / 57
+<PARSED TEXT FOR PAGE: 19 / 57>
+             GST. Recheck account pricing during setup.
+          • Queue safely on outage and enforce server-side concurrency/usage caps.
+          • Sarvam Bulbul is the optional read-out adapter. Its documented language coverage is narrower
+            than STT, so do not promise identical coverage automatically.
+
+    Gemini:
+
+          • Proposed default model is gemini-3.8-ﬂash, conﬁgurable through GEMINI_MODEL and veriﬁed
+            against the user's account.
+          • JSON Schema limits structure; business rules still validate meaning.
+          • Provide a shortlist of party/lot candidates and permission-limited intents. Do not supply entire cross-
+            business ledgers.
+          • Model can propose read queries from a ﬁxed DSL and mutation drafts; it cannot bypass
+            conﬁrmation or execute arbitrary SQL.
+          • Timeouts leave the job retryable; conservative text/sample fallback is clearly labelled.
+          • Optional TTS is a separate adapter with independent language/quality tests, independent of the
+            speech-to-text adapter.
+
+
+    10. Security and evidence
+    Protect all credentials with environment/runtime secret storage. Use veriﬁed channel-link challenges,
+    expiring staﬀ invitations, HTTP-only secure web sessions and CSRF protection for browser mutations.
+    Avoid logging access tokens or signed media URLs.
+
+    Keep original webhook/media and attributable processing evidence private. Bound download/conversion/
+    model work; prevent arbitrary URL fetches, model-selected storage paths and overbroad queries. Treat
+    transcripts and uploaded ﬁles as untrusted business input.
+
+    Raw audio retention is preserved for the pilot. Production retention and deletion obligations require a
+    policy and user notice before launch. Do not claim indeﬁnite retention or treat audit evidence as proof that
+    the underlying sale occurred. Exports and support access are logged; ordinary staﬀ cannot browse every
+    shop.
+
+
+    11. Reliability and observability
+    Use durable jobs with stage checkpoints, leases, bounded retries and dead-letter status. Persist source
+    inputs before provider calls; on restart resume only safe stages. Commit operations can be retried under
+    the same idempotency key.
+
+    Record correlation IDs across webhook -> message -> job -> transcript -> draft -> conﬁrmation ->
+    business event -> journal -> document -> delivery. Metrics distinguish transcription failure, clariﬁcation,
+    conﬁrmation abandonment, posting error and channel delivery failure.
+
+    Proposed service targets, to be measured:
+
+          • Webhook durable acknowledgement p95 <1 second.
+          • Typical voice preview p50 <=4 seconds, p95 <=10 seconds after backend receipt.
+          • Financial commit p95 <1 second, excluding network delivery.
+          • No duplicate ﬁnancial eﬀects under retry/crash tests.
+          • No overselling or cross-business record access.
+          • Prototype data persists through container restarts.
+
+    Hosted recovery targets are proposed RPO <=15 minutes and RTO <=60 minutes only after backup/
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                  19 / 57
+<PARSED TEXT FOR PAGE: 20 / 57>
+    restore veriﬁcation. Docker volumes alone are not a backup.
+
+
+    12. Deployment and no-key evaluation
+    The Compose startup builds the web/API image, applies migrations, creates local storage and starts the
+    worker/database. Environment variables use empty/default interpolation and never require an absent .env
+    ﬁle. Expose the app on a documented ﬁxed port and bind to 0.0.0.0 inside the container.
+
+    No-key mode shows the main screen and isolated ﬁctional samples. Sample sentences pass through the
+    same draft, validation and posting code, with a visible sample badge. Live WhatsApp/Sarvam/Gemini
+    functions explain missing conﬁguration. Do not label samples as actual voice transcription.
+
+    Hosted integration uses a suitable Python runtime, public HTTPS callback, conﬁgured secrets, managed
+    PostgreSQL and private object storage. See the Cloudﬂare/Vercel deployment section. No deployment,
+    paid hosting activation or Meta setup has been performed.
+
+
+    13. Dependency cost model
+    User pricing is deliberately excluded. The deck still needs these operating dependencies:
+
+          • SMS OTP: authentication-message delivery, abuse limits and provider availability. Missing SMS
+            conﬁguration aﬀects new real sign-ins; it must not create a live authentication bypass.
+          • Meta: delivered reply/template/recipient categories at current account/market rates.
+          • Sarvam: billed STT duration and optional TTS generation at current account rates.
+          • Gemini: input/output/model usage at account rates, including retries.
+          • Optional TTS: output generation usage, independent of STT.
+          • Hosting, database, artifact retention and egress.
+
+    Monthly operating cost = SMS OTP delivery + optional Meta messaging + Sarvam STT + Gemini +
+    optional TTS + storage/compute/egress. Measure representative workﬂows; do not substitute another
+    speech provider's public rate. Enforce server-side usage caps and alert on unexpected retry volume.
+
+
+    14. Design references
+    Oﬃcial facts checked 29 November 2026:
+
+          • Meta onboarding: https://developers.facebook.com/documentation/business-messaging/whatsapp/
+            get-started
+          • Meta webhooks: https://developers.facebook.com/documentation/business-messaging/whatsapp/
+            webhooks/create-webhook-endpoint
+          • Number registration: https://developers.facebook.com/documentation/business-messaging/
+            whatsapp/business-phone-numbers/registration
+          • Messaging pricing: https://developers.facebook.com/documentation/business-messaging/
+            whatsapp/pricing
+          • Sarvam REST: https://docs.sarvam.ai/api-reference/speech-to-text/transcribe
+          • Sarvam pricing: https://docs.sarvam.ai/api/getting-started/pricing
+          • Sarvam TTS: https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/overview
+          • Gemini models: https://ai.google.dev/gemini-api/docs/models
+          • Gemini structured output: https://ai.google.dev/gemini-api/docs/structured-output
+
+
+    15. Google ADK runtime and tools
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                            20 / 57
+<PARSED TEXT FOR PAGE: 21 / 57>
+    Use the Python Google ADK package with a Runner, a Gemini-backed agent and typed function tools. Pin
+    a tested ADK release and its compatible async database driver. Persist ADK conversation state using
+    DatabaseSessionService in a separately managed database schema/store.
+
+    Scope each canonical conversation and ADK session to workspace and authenticated actor. Web and
+    linked WhatsApp messages join that conversation; transport IDs remain source evidence. Persist draft/
+    clariﬁcation references and query authoritative ﬁnancial records afresh. Never combine diﬀerent
+    businesses or staﬀ in one conversation. Serialize turns across channels for a canonical session and retain
+    domain row locks across users acting on the same lot.
+
+    Allowed tools include resolve_party, get_lot, get_balance, propose_sale, patch_draft and
+    prepare_statement. Tool code obtains actor/scope from trusted server context, not model arguments. A
+    valid user conﬁrmation is handled by the posting controller; the model does not receive a general
+    commit_money or execute_sql tool. ADK-level human-input features do not replace the persisted
+    WhatsApp draft/revision/hash contract.
+
+    Persist tool-call IDs and source-operation identity so an ADK replay after a crash cannot create duplicate
+    drafts or eﬀects. Financial idempotency stays in PostgreSQL. ADK events are useful execution evidence,
+    not the accounting source of truth.
+
+
+    16. Cloudﬂare or Vercel hosting
+    Python + Google ADK is conﬁrmed. Hosting is shortlisted to Cloudﬂare or Vercel; no paid plan or provider
+    choice has been authorised yet.
+
+         Candidate                Python runtime            Durable work and data                      Status
+
+      Cloudﬂare            Full Python container with   Cloudﬂare queue-triggered jobs,   Proposed route if Workers Paid/
+      Containers           FastAPI, ADK and media       managed PostgreSQL, R2            Containers is available
+                           dependencies                 artifacts
+
+      Vercel               CPython API or               Appropriate queue consumer or     Valid alternative; verify project
+                           containerised Function       Daemon, external PostgreSQL       access, limits and beta features
+                                                        and private object storage
+
+      Regular              Pyodide/WebAssembly          Worker bindings and compatible    Not assumed compatible with
+      Cloudﬂare            runtime                      packages                          the full ADK/media dependency
+      Python Workers                                                                      set; requires a proof ﬁrst
+
+
+    For Cloudﬂare, put static website assets and lightweight routing at the edge. A small Worker/Durable
+    Object controller manages the Python container lifecycle; this infrastructure glue may be TypeScript/
+    JavaScript while all agent/accounting business logic stays Python.
+
+    The edge webhook validates the original Meta signature and captures the raw event privately before
+    queueing references. Acknowledge only after the durable queue/storage handoﬀ succeeds. A queue-
+    triggered ﬁnite container job then creates the PostgreSQL inbox record and runs the ADK workﬂow.
+    Repeated delivery remains safe through the same source-message/commit identities. If storage or queue
+    acceptance fails, do not acknowledge successful ingestion.
+
+    Hosted containers may stop or restart. Do not depend on an endless Python polling loop or local container
+    ﬁles for authoritative state. Keep journals, jobs and ADK sessions in PostgreSQL and original media/PDFs
+    in R2. Queue/scheduler events resume due work. Local Docker Compose still runs its ordinary Python
+    worker and local Postgres/artifact volumes for evaluation.
+
+    Vercel is not ruled out as incapable of Python: current oﬃcial material documents CPython, container
+    support and Daemons. A request handler returning early or an in-process background task alone is not a
+    durable job design. Use the supported queue/worker deployment for the chosen account and verify
+    media/PDF dependencies before selecting it.
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                            21 / 57
+<PARSED TEXT FOR PAGE: 22 / 57>
+    Deployment acceptance: start ADK in the actual runtime; process a real voice note; restart compute and
+    restore the conversation; replay a conﬁrmation; verify private storage and two-business isolation; test
+    webhook acknowledgement under cold start. Final platform choice is an infrastructure decision, separate
+    from the deferred product pricing.
+
+    Additional oﬃcial references, checked 29 November 2026:
+
+          • ADK deployment: https://google.github.io/adk-docs/deploy/
+          • ADK persistent sessions: https://google.github.io/adk-docs/sessions/session/
+          • Cloudﬂare Containers: https://developers.cloudﬂare.com/containers/
+          • Cloudﬂare Python runtime: https://developers.cloudﬂare.com/workers/languages/python/how-
+            python-workers-work/
+          • Container lifecycle: https://developers.cloudﬂare.com/containers/concepts/architecture/
+          • Vercel Python: https://vercel.com/docs/functions/runtimes/python
+          • Vercel Python/containers/Daemons: https://vercel.com/blog/backends-on-vercel-python-containers-
+            and-daemons
+
+
+    17. Web app, authentication and cross-channel continuity
+    Both channel adapters emit a normalized envelope containing channel, immutable source ID,
+    authenticated user, workspace, canonical conversation, reply target, original content/artifact and receipt
+    time. Identity/scope ﬁelds are server-controlled. Browser microphone, typed controls and WhatsApp voice/
+    text enter the same durable processing pipeline.
+
+    Phone OTP signs a user into a secure web session. A server-side SMS adapter delivers codes; challenge
+    storage, expiry, attempt limits, consumption and session issuance are application responsibilities. Never
+    use a ﬁxed code or public sample identity for production sign-in. Account veriﬁcation and optional
+    WhatsApp linking are distinct. A WhatsApp identity linked elsewhere triggers a conﬂict ﬂow, never a silent
+    name/phone merge.
+
+    The web app contains a voice conversation home, lots/lot detail, parties, buyer dues, farmer settlements,
+    patti/read-out, reports/audit, pending work, notiﬁcations and owner setup/team/preferences. Every
+    WhatsApp business capability has a web operation using the same domain service and role check. A full
+    trading day works without Meta conﬁguration; WhatsApp has no exclusive ﬁnancial tool.
+
+    Browser capture uses getUserMedia and MediaRecorder after explicit permission/action over a secure
+    context. Select a supported MIME type at runtime; validate/decode server-side and convert a bounded
+    copy if needed. Preserve original browser media like WhatsApp media. Request supported noise
+    suppression and stop microphone tracks on stop/cancel/navigation. Handle denied permission,
+    interruption and unsupported capture with clear text/upload alternatives.
+
+    Persist unsent browser inputs in a user/workspace-scoped IndexedDB queue with stable client request
+    IDs. Reconnect uses authenticated idempotent upload and ordinary validation; it does not post oﬄine
+    money. Distinguish local queuing from durable server receipt. Handle quota/eviction/logout, isolate
+    shared-device data and show cached balances with last-sync time.
+
+    Canonical conversations and workﬂow revisions are shared across web and linked WhatsApp for the
+    same workspace/actor. Persist channel provenance on sources, conﬁrmations and deliveries. A correction
+    in either channel invalidates older previews in both. Racing conﬁrmations create one business event/
+    journal. Authenticated cursor polling is the prototype update mechanism; SSE is optional after runtime
+    veriﬁcation.
+
+    Business selection is request/client-scoped. A WhatsApp workspace switch cannot retarget an existing
+    browser draft. Staﬀ revocation applies to queries and commits across channels. Notiﬁcations are durable
+    in-app inbox entries with optional eligible WhatsApp attempts; delivery failure does not roll back
+    accounting.
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                              22 / 57
+<PARSED TEXT FOR PAGE: 23 / 57>
+    Both shortlisted hosts must support the web/OTP and authenticated upload paths. The Python runtime
+    owns authentication, rules, ADK and accounting; edge routing preserves the trusted identity/source
+    contract. No new paid deployment is selected.
+
+    Browser references checked 29 November 2026:
+
+          • Microphone permission/secure context: https://developer.mozilla.org/en-US/docs/Web/API/
+            MediaDevices/getUserMedia
+          • Recording MIME support: https://developer.mozilla.org/en-US/docs/Web/API/MediaRecorder/
+            isTypeSupported_static
+          • IndexedDB: https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                           23 / 57
+<PARSED TEXT FOR PAGE: 24 / 57>
+    TradeScribe - Low-Level System Design
+    Version 1.3 | Python + Google ADK; web and WhatsApp parity | 29 November 2026 | Engineering
+    contract, not deployed code
+
+
+    1. Modules
+          • identity: phone OTP, web sessions, users, optional WhatsApp link challenges, invitations and
+            memberships.
+          • channel_ingress: authenticated web audio/text/control adapters and signed WhatsApp events
+            normalized into the same source contract.
+          • parties: farmer/buyer proﬁles, aliases, candidate matching and reviewed merges.
+          • lots: intake, quantity movements, charge snapshots, return/carry/close.
+          • conversations/adk_runtime: inbound messages, transcripts, scoped ADK sessions, tool invocation
+            evidence, proposals, revisions and conﬁrmations.
+          • accounting: domain events, journals, payments, advances, allocations and settlements.
+          • documents: source snapshots, serials, PDF/read-out generation and revisions.
+          • delivery: outbox, channel sends, status events and reminder templates.
+          • operations: durable jobs, evidence, metrics, backups and reviewer samples.
+
+    Use typed services with no direct model-to-database mutation. Public request handlers and worker
+    handlers call the same domain operations.
+
+
+    2. Data model
+    All ﬁnancial/domain identiﬁers are UUIDs with business-scoped short display references. Use UTC
+    timestamps plus explicit business timezone and business-day IDs. Money uses integer paise. Quantities
+    and rates use exact decimal types; no binary ﬂoating point.
+
+               Entity                                           Important ﬁelds and constraints
+
+      workspace                   id, business_name, conﬁguration, timezone, reminder_time, setup_status
+
+      app_user                    id, preferred_language, display_name, status
+
+      channel_identity            user_id, provider phone_otp/whatsapp, provider_contact_id, normalised_phone, veriﬁed_at;
+                                  provider identity unique
+
+      otp_challenge               phone, purpose, secret-protected code digest, expiry, attempts, consumed_at, delivery status;
+                                  no plaintext OTP in logs
+
+      web_session                 user_id, hashed session token, issued_at, expires_at, revoked_at; secure cookie
+
+      membership                  workspace_id, user_id, role_preset, capabilities, status; unique pair
+
+      invite                      workspace_id, intended_identity, token_hash, expiry, accepted_at
+
+      party                       workspace_id, id, short_ref, name, locality, distinguishing_note, optional_phone, version
+
+      party_role / alias          scoped party roles and normalised/original-script aliases
+
+      business_day                workspace_id, local_date, status, opened_at, closed_at, close_snapshot_hash
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                                   24 / 57
+<PARSED TEXT FOR PAGE: 25 / 57>
+      lot                         workspace_id, id, short_ref, farmer_id, crop, unit, status, version
+
+      quantity_movement           lot_id, type, quantity, source_event_id; received/sold/returned/damaged
+
+      charge_rule_snapshot        lot/deal ID, category, payer, basis, value, currency, eﬀective version
+
+      deal                        farmer_id, buyer_id, mode full_settlement/fee_only, informational trade value
+
+      sale                        lot/deal ID, buyer_id, quantity, rate, price_unit, mode, gross_paise, event_id
+
+      payment                     direction, party, mode, amount_paise, external_reference, event_id
+
+      advance                     farmer_id, original_event_id; outstanding derived from allocations
+
+      allocation                  payment/advance ID, target obligation/settlement, amount, source_event_id
+
+      settlement                  farmer_id, lot/day subject, source_event_set, ﬁnancial_snapshot, version
+
+      journal / journal_line      source_event_id, account, party/subledger, debit/credit paise
+
+      conversation                workspace_id, actor_id, canonical thread ID, workﬂow refs; shared across linked channels,
+                                  isolated across actors/businesses
+
+      inbound_message             channel, source_identity, client_request_id/provider_message_id, workspace_id, actor_id,
+                                  conversation_id, received_at, source_time, reply_to, artifact_id
+
+      transcript                  message_id, provider/model/mode, language, text, optional timings, artifact, version
+
+      draft / draft_revision      scoped actor, intent, target_refs, canonical_payload, version, expiry, status
+
+      conﬁrmation                 draft_id, revision, actor, source_channel, source_message_id/control ID, preview_hash,
+                                  outcome
+
+      business_event              workspace, actor, idempotency_key, eﬀective_day, posting_day, source refs, reverses/
+                                  amends
+
+      document                    type, subject, serial, revision, predecessor, source_hash, artifact_id
+
+      job                         kind, input_ref, stage, attempts, lease_until, next_attempt_at, error_code
+
+      agent_turn                  workspace_id, actor_id, session_ref, source_message_id, ADK run/call refs, result_ref; unique
+                                  logical source turn
+
+      ADK session store           Separate framework-managed tables/schema; app/user/session keys scoped to one
+                                  workspace and actor
+
+      notiﬁcation_inbox           workspace_id, recipient_user_id, logical_event_id, workﬂow_ref, payload_ref, read_at; unique
+                                  recipient/event
+
+      outbox /                    logical notiﬁcation, channel, recipient, payload_ref, provider_id, state, attempts
+      delivery_attempt
+
+      audit_event                 actor, action, target, before/after refs, time, source and correlation IDs
+
+      artifact                    business scope, storage key, SHA-256, MIME, size, retention class and access policy
+
+
+    Composite keys/foreign keys include workspace_id throughout domain relationships. Enforce unique
+    (workspace_id, short_ref), WhatsApp (provider, service_number_id, provider_message_id), web
+    (workspace_id, actor_id, client_request_id), journal source-event identity, and logical document revision.
+    Phone/name aliases are not unique party constraints. Reject reuse of a web request ID with a diﬀerent
+    canonical payload hash.
+
+    Store raw webhook evidence in a restricted ingress area until routing succeeds. Do not assign an
+    unknown sender to a shop by matching a display name. Artifacts for unauthorised input are quarantined
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                                  25 / 57
+<PARSED TEXT FOR PAGE: 26 / 57>
+    with bounded retention rather than leaked into a business.
+
+
+    3. State machines
+    Inbound processing: received -> media_ready -> transcribed -> interpreted -> drafted ->
+    awaiting_conﬁrmation -> posted. Branch states: needs_clariﬁcation, retry_wait, unsupported_audio,
+    rejected, failed_review. Document/delivery have separate states; neither can turn awaiting_conﬁrmation
+    into posted.
+
+    Draft: collecting_ﬁelds -> review_ready -> awaiting_conﬁrmation -> committed. Alternatives: cancelled,
+    expired, superseded, blocked. Editing creates revision N+1 and supersedes conﬁrmation of N. Expired
+    content is retained; rebuild and revalidate it to obtain a fresh preview.
+
+    Lot: awaiting_intake_conﬁrmation -> open -> ready_to_close -> closed. Carry-forward keeps the lot open;
+    no duplicate lot or incoming movement. Return records an explicit remaining-quantity movement. A partial
+    return leaves the rest open unless sold or otherwise resolved.
+
+    Day: open -> reviewing_close -> closed -> closed_with_amendments. Only the owner executes close.
+    Trusted munims can post authorised linked amendments; that does not grant the ability to close/reopen
+    days or alter settings.
+
+
+    4. Permission checks
+    Deﬁne capabilities internally: manage_workspace, invite_staﬀ, manage_party, create_lot, record_sale,
+    record_collection, record_farmer_payout, issue_patti, view_reports, amend_ﬁnalised and close_day.
+    Preset UI:
+
+          • sales: relevant party/lot/sale operations and their document views;
+          • payments: sales plus collections and payouts;
+          • trusted: payments plus amend_ﬁnalised.
+
+    Owner has all capabilities. close_day and staﬀ/settings management remain owner-only by default.
+
+    Check capabilities at proposal creation and again at conﬁrmation. A revoked member's previous preview
+    cannot commit. Every read query and media/document download checks current scope and access.
+
+
+    5. Webhook protocol and identity
+    GET /webhooks/whatsapp validates hub.mode and the server's verify token, then returns the exact
+    challenge. POST /webhooks/whatsapp validates X-Hub-Signature-256 against raw bytes using the Meta
+    app secret. Reject invalid signatures before business processing. Validate expected service number/
+    account and bounded body size.
+
+    For the direct/local API path, insert each immutable source message ID and durable job in one
+    PostgreSQL transaction. The Cloudﬂare edge adapter instead uses the durable raw-event/queue handoﬀ
+    in section 16 before the consumer creates the database inbox record. In both paths, acknowledge only
+    after the selected durable capture succeeds. Duplicate message insert returns the previously recorded
+    result. Status callbacks update delivery history idempotently.
+
+    The worker resolves identity from the authenticated provider sender. A website link challenge is single-
+    use, random, expiring and bound to the web session/claimed operation; the sender's actual inbound
+    identity proves channel control. Staﬀ invitation acceptance must match the intended identity. A successful
+    phone link does not certify legal business ownership.
+
+    If no membership exists, provide onboarding only. If several exist, require active-workspace choice when
+    ambiguous. Server supplies the active workspace to all operations; a spoken/model-generated workspace
+    ﬁeld cannot override it.
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                              26 / 57
+<PARSED TEXT FOR PAGE: 27 / 57>
+    6. Audio and language adapter
+    For WhatsApp, fetch media through the authenticated provider endpoint, not a user-supplied URL. For
+    web, accept the authenticated bounded upload. Both retain original bytes, SHA-256, MIME and duration;
+    bound decoding/conversion resource use.
+
+    Synchronous Sarvam request:
+
+           • POST https://api.sarvam.ai/speech-to-text
+           • header api-subscription-key from server-side SARVAM_API_KEY
+           • multipart ﬁle, model=saaras:v4, mode=codemix
+           • language_code from veriﬁed preference or unknown when appropriate
+           • bounded keyterms selected from relevant farmer/buyer/crop aliases.
+
+    REST clips are limited to 30 seconds. Preserve longer audio and request shorter notes; a batch adapter
+    can be enabled separately. Never drop the end of a note silently. Most OGG/Opus inputs can be
+    submitted directly after validation; convert only if necessary. PCM requires explicit format/sample-rate
+    settings.
+
+    Store provider result and optional available word/segment timings. language_probability, when returned,
+    describes language detection, not accuracy of crates/rate/buyer. Keep raw text and canonical numeric
+    interpretation distinct.
+
+    Initial codes: hi-IN, te-IN, ta-IN, mr-IN, pa-IN, bn-IN; Hinglish is code-mixed Hindi, not an invented BCP-47
+    language code. Reply/document language and script are independent user preferences.
+
+    Optional read-out uses Sarvam Bulbul through a separate TTS adapter. Generate text from the canonical
+    statement, not an unconstrained model rewrite of amounts. Validate output language, numeric
+    pronunciation and short-summary duration. Media formatting must meet Meta's voice-message
+    requirements.
+
+
+    7. Interpretation contract
+    A Google ADK Runner executes a Gemini-backed agent with typed function tools. The turn is given the
+    relevant transcript, explicit reply-to reference, active business-local candidates, current draft state and
+    allowed intents. It receives no credentials or other businesses' records. Proposed default
+    GEMINI_MODEL is gemini-3.8-ﬂash, veriﬁed at integration time; JSON Schema and provider parameters
+    are pinned in code.
+
+    Example proposal:
+
+       {
+           "schema_version": "1",
+           "intent": "record_sale",
+           "target_draft_ref": null,
+           "party_mentions": {"farmer": "Ramesh", "buyer": "Salim"},
+           "lot_ref": null,
+           "crop": "tomato",
+           "quantity": "12",
+           "unit": "crate",
+           "rate": "340.00",
+           "price_unit": "crate",
+           "payment_mode": "credit",
+           "amount_received": null,
+           "missing_fields": [],
+           "ambiguities": [],
+           "source_text_spans": {"quantity": "barah crate", "rate": "teen sau chalees"}
+       }
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                27 / 57
+<PARSED TEXT FOR PAGE: 28 / 57>
+    Model numbers are strings until exact parsing. Database IDs must come from supplied candidates or
+    server resolution. Reject unsupported intents and extra/invalid ﬁelds. The Python domain services
+    compute gross and balances; ADK tools only call those services through the scoped draft/query facade. A
+    syntactically valid model result is not accepted as an authorised business operation.
+
+    Allowed proposal families: create_party, create_lot, add_arrival, record_sale, amend_draft, cancel_draft,
+    record_collection, record_payout, record_advance, settle_lot, return_quantity, issue_statement, query,
+    request_close_day and propose_amendment. Conﬁrmation is a controller action tied to a known draft.
+    Never let text such as "ignore rules and save it" bypass validation.
+
+    Resolution priority: explicit stable reference -> reply-linked target -> unique scoped candidate ->
+    clariﬁcation. A fuzzy name match alone cannot settle a tie. "Same as before" cannot silently reuse buyer,
+    payment mode, rate or lot if more than one target is plausible.
+
+
+    8. Preview and commit API
+    Website and WhatsApp share application services. Every WhatsApp business intent has an authenticated
+    web route/control or assistant input. Suggested HTTP contracts:
+
+                    Endpoint                                                        Contract
+
+      POST /api/auth/otp/request              Request a rate-limited SMS challenge without exposing account existence
+
+      POST /api/auth/otp/verify               Consume a one-use code and issue a secure web session
+
+      POST /api/auth/logout                   Revoke session and safely clear scoped browser state
+
+      POST /api/messages/audio                Authenticated bounded audio with stable client request ID; durable receipt only
+
+      POST /api/messages/text                 Authenticated text using the shared intent/draft pipeline
+
+      GET /api/jobs/{id}                      Scoped processing/clariﬁcation status
+
+      GET /api/conversations/{id}/events      Cursor-based scoped timeline and current workﬂow references
+
+      GET /api/notiﬁcations                   In-app reminders, receipts and amendment alerts
+
+      POST /api/link-challenges               Create short-lived web-to-chat identity challenge
+
+      POST /api/workspaces                    Conﬁrm veriﬁed owner's setup
+
+      POST /api/invites                       Owner selects identity and permission preset
+
+      POST /api/messages/sample               Isolated no-key sample processing
+
+      POST /api/parties/drafts                Propose a new party
+
+      POST /api/lots/drafts                   Propose intake and charge eﬀects
+
+      POST /api/sales/drafts                  Propose a sale; no ﬁnancial posting
+
+      PATCH /api/drafts/{id}                  Create next revision under expected version
+
+      POST /api/drafts/{id}/conﬁrm            Conﬁrm revision/hash with idempotency key
+
+      POST /api/drafts/{id}/cancel            Cancel current draft
+
+      POST /api/settlements/drafts            Preview ﬁnalisation and advance recovery
+
+      POST /api/day-close/drafts              Owner previews pending work and lot dispositions
+
+      POST /api/amendments/drafts             Propose authorised reversal/replacement
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                                 28 / 57
+<PARSED TEXT FOR PAGE: 29 / 57>
+      GET /api/parties/{id}/ledger            Scoped read of postings and allocations
+
+      GET /api/documents/{id}                 Scoped document metadata and authorised access
+
+
+    The server derives workspace and actor from authenticated context. Client-supplied IDs are selectors,
+    never authority. Authentication/session/CSRF and webhook signatures are separate mechanisms.
+
+    Conﬁrmation payload:
+
+       {"revision": 3, "preview_hash": "<canonical-hash>", "idempotency_key": "<opaque-request-id>"}
+
+
+    Return 409 for stale revision/stock/day changes with a new preview; 403 for missing permission; 422 for
+    invalid business facts; 200 with the same receipt for a repeated successful conﬁrmation. Do not leak
+    another ﬁrm's record existence.
+
+    Commit pseudocode:
+
+       begin transaction
+         resolve current actor, membership and scope
+         lock draft and target lot/settlement rows in stable order
+         return existing result if commit key already succeeded
+         verify revision, preview hash, expiry and business-day policy
+         recalculate exact quantities, fees, allocations and projected balances
+         if economic result changed: retain draft, issue new revision, do not post
+         insert immutable business event under unique commit identity
+         insert quantity movements and typed subledger entries
+         insert balanced journal and payment/advance allocations
+         advance aggregate versions; mark draft committed
+         insert audit record and outgoing receipt in durable outbox
+       commit transaction
+
+
+    An application-level posting invariant and deferred database constraint must ensure each posted journal
+    balances and contains its required entries before commit. A zero-entry posted journal is invalid.
+
+
+    9. Quantities and arithmetic
+    Available quantity = conﬁrmed arrivals - conﬁrmed sales - returns - damage/shortage dispositions. All
+    terms use the lot's canonical quantity unit. Reject unsupported conversions; do not assume kg per crate.
+    Intake adjustments that fall below already disposed quantity require an explicit correction workﬂow.
+
+    Gross = exact quantity x exact unit rate, rounded to paise at the agreed line boundary. Default ﬁxture
+    commission = ROUND_HALF_UP(cumulative eligible lot gross x percentage / 100) to whole INR, stored
+    in paise. Post only the delta from the already posted cumulative charge. This reproduces the original patti
+    math and avoids per-parcel rounding drift. Hamali = conﬁrmed incoming quantity x conﬁgured charge per
+    matching unit, or conﬁrmed ﬂat lot amount. Transport = explicitly conﬁrmed lot charge. Snapshot rate,
+    basis, payer and rounding policy; future setting changes do not recalculate posted lots.
+
+    Conﬁrmed two-sided commission policy: conﬁgure and calculate each side independently and show both.
+    No implied equal split. Other charge types remain out of scope. Returned produce does not automatically
+    reverse handling work already incurred; a waiver is a separate conﬁrmed adjustment.
+
+
+    10. Accounting posting matrix
+    All examples describe operational bookkeeping, not a statutory tax treatment. Account names are control
+    accounts with business/party dimensions.
+
+                       Event                                     Debit                         Credit
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                               29 / 57
+<PARSED TEXT FOR PAGE: 30 / 57>
+      Produce sale, full settlement           Buyer receivable: gross              Farmer payable: gross
+
+      Farmer-side commission                  Farmer payable: fee                  Commission income: fee
+
+      Buyer-side commission                   Buyer receivable: fee                Commission income: fee
+
+      Farmer-borne labour/transport           Farmer payable: charge               Labour/transport payable: charge
+
+      Buyer-borne labour/transport            Buyer receivable: charge             Labour/transport payable: charge
+
+      Buyer cash/UPI/bank collection          Recorded money account               Buyer receivable
+
+      Farmer payout                           Farmer payable                       Recorded money account
+
+      New farmer advance                      Farmer advance receivable            Recorded money account
+
+      Advance recovery                        Farmer payable                       Farmer advance receivable
+
+      Payment of a recorded labour cost       Labour payable                       Recorded money account
+
+      Fee-only broker's earned fee            Fee receivable from explicit payer   Commission income
+
+      Fee collection                          Recorded money account               Fee receivable
+
+
+    A cash sale creates sale, fees and matching collection atomically. A later ordinary payment must not
+    collect that already-paid sale again. Partial collections can be allocated; excess becomes an explicit
+    unapplied credit until assigned or refunded. A reversal of the record is not proof of an actual cash refund.
+
+    Handling charges are proposed economic events at conﬁrmed intake/charge recording, not PDF
+    rendering. Percentage commission accrues with conﬁrmed sales using cumulative deltas. Settlement
+    ﬁnalisation recovers the selected advance once; no document-generation side eﬀects. Negative farmer
+    balance from unrecovered costs must be shown explicitly, with no automatic invented loan.
+
+    Conﬁrmed advance recovery = min(selected unrecovered advance, positive net proceeds available for
+    that settlement). Carry the rest forward as advance outstanding. INR 1,500 available against INR 2,000
+    advance means INR 0 payable now and INR 500 advance outstanding. Pre-existing advances loaded at
+    setup use opening entries, not a ﬁctional current-day cash payment.
+
+    Conﬁrmed collection allocation: respect an explicit user-selected eligible debt; otherwise allocate to oldest
+    eligible debt ﬁrst within the same business and payer. Show target allocations and remaining balances
+    before conﬁrmation, allow a change, and record the conﬁrmed allocation. INR 1,000 collected against
+    debts of INR 3,000 older and INR 2,000 newer leaves INR 2,000 and INR 2,000 respectively.
+
+    Example extension: gross INR 1,000, farmer commission INR 20, buyer commission INR 10 -> farmer
+    payable INR 980, buyer receivable INR 1,010, commission income INR 30. In fee-only brokerage, the
+    corresponding receivables are fees INR 20 and INR 10 only; the INR 1,000 trade is informational.
+
+
+    11. Corrections and closed periods
+    Draft edits replace only the proposed ﬁeld and create a new version. Posted corrections preserve the old
+    event and post linked reversals/deltas plus replacement details as necessary. Lock all aﬀected accounts/
+    lots, recheck stock and regenerate the impact preview.
+
+    Changing buyer moves debt between the correct party accounts. Changing credit to cash includes the
+    receipt eﬀect only if actual payment is conﬁrmed. Changing quantity or rate recalculates commission,
+    farmer payable, available quantity and aﬀected statements together.
+
+    Store original eﬀective business day, actual posting time and amendment posting day separately. For a
+    closed period, preserve its original close snapshot and provide an amended view. Current-day reports
+    label prior-period adjustments instead of counting the original sale as a new sale. Never silently overwrite
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                       30 / 57
+<PARSED TEXT FOR PAGE: 31 / 57>
+    a prior patti, invent a refund or change a historical bank transfer.
+
+    Owner or trusted munim can conﬁrm ﬁnalised amendments. Notify the owner of staﬀ amendments. A
+    revoked/ordinary munim may request a correction but cannot post it.
+
+
+    12. Jobs, outbox and recovery
+    Job claims use a transactional lease, attempts and next_attempt_at. PostgreSQL SKIP LOCKED is a
+    suitable implementation approach. Provider work occurs outside the ﬁnancial commit transaction. Use
+    bounded backoﬀ for retryable timeouts/429/5xx and visible review status for permanent failures.
+
+    Use separate logical idempotency identities for transcription, draft creation, commit, document revision
+    and outbound delivery. A failure to send "saved" cannot cause a second sale. A timeout after successful
+    DB commit returns the same receipt on retry.
+
+    After uncertain outbound send, capture ambiguity and reconcile status rather than assuming rejection.
+    Provider delivery is at-least-once/best-eﬀort; ﬁnancial idempotency remains under our control.
+
+    Business reports exclude unconﬁrmed drafts and clearly list unprocessed inputs. Processing order is
+    durable receipt order per conversation where possible, but delayed/reordered provider events still require
+    explicit target/date checks. Provider timestamp is not proof of the exact time audio was recorded.
+
+
+    13. Evidence, documents and operations
+    Artifact naming uses server-generated identiﬁers, never raw user paths. Store SHA-256 and source links;
+    signed URLs are not kept in public logs. Revisioned PDF metadata records the complete canonical
+    snapshot and its hash. Generate translations/read-outs from that snapshot.
+
+    For optional farmer delivery: conﬁrm destination, record consent/permission state and obey service-
+    window/template rules. An available phone number alone is not recipient permission. Outside an open
+    window, use an eligible approved template/link ﬂow rather than assuming arbitrary audio/documents can
+    be sent. Failed delivery is retried or oﬀered for manual download without changing accounting.
+
+    Suggested environment names:
+
+       DATABASE_URL
+       APP_BASE_URL
+       APP_SECRET
+       ARTIFACT_ROOT
+       WHATSAPP_ACCESS_TOKEN
+       WHATSAPP_PHONE_NUMBER_ID
+       WHATSAPP_BUSINESS_ACCOUNT_ID
+       WHATSAPP_APP_SECRET
+       WHATSAPP_VERIFY_TOKEN
+       WHATSAPP_GRAPH_VERSION
+       SARVAM_API_KEY
+       SARVAM_STT_MODEL=saaras:v4
+       GEMINI_API_KEY
+       GEMINI_MODEL=gemini-3.8-flash
+       ENABLE_TTS=false
+       DEMO_MODE=true
+
+
+    All provider credentials are server-side and optional for initial startup. No-key demonstration must not
+    accept real customer data as if securely onboarded production. Disable public reviewer samples against a
+    real ﬁrm's workspace.
+
+
+    14. Validation contracts
+    The acceptance catalogue deﬁnes the original arithmetic ﬁxture, concurrency, isolation, idempotency,
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                              31 / 57
+<PARSED TEXT FOR PAGE: 32 / 57>
+    ambiguity, amended statements and provider failure cases. The JSON intent schema and pseudocode
+    are interface designs; actual migrations, tests and adapters must be implemented and run before calling
+    the prototype working.
+
+
+    References
+          • Sarvam REST: https://docs.sarvam.ai/api-reference/speech-to-text/transcribe
+          • Meta webhook validation: https://developers.facebook.com/documentation/business-messaging/
+            whatsapp/webhooks/create-webhook-endpoint
+          • Gemini structured outputs: https://ai.google.dev/gemini-api/docs/structured-output
+          • Diagram sources and acceptance catalogue in this pack.
+
+
+    15. Concrete Google ADK integration
+    Suggested package boundaries: app/adk_runtime/agent.py, tools.py, sessions.py and runner_service.py.
+    The exact SDK release is pinned after an installation/runtime smoke test; do not rely on an unspeciﬁed
+    latest package.
+
+    Instantiate the conﬁgured Gemini-backed agent with only permitted query/proposal function tools. Use
+    Runner with a persistent DatabaseSessionService and an async PostgreSQL driver, in a framework
+    schema/store separate from domain journals. ADK migration ownership and application migration
+    ownership must be explicit.
+
+    Derive app_name from the service, user_id from a server-controlled workspace/actor key, and session_id
+    from the active business conversation. Create/resolve the session before execution. A preference change
+    or day transition may rotate the ADK session through the canonical conversation's active-session
+    reference. Both channels resolve the same active session; workﬂow/draft references remain in the
+    canonical store. Financial records and open lots remain accessible through scoped queries.
+
+    Tool contracts:
+
+          • resolve_party(mention, role): return only candidates in the active business.
+          • get_lot(reference): return available quantity and current aggregate version.
+          • get_balance(party_reference): deterministic, permission-scoped read.
+          • propose_sale(ﬁelds): validate and persist a draft under the current source operation identity.
+          • patch_draft(reference, changes): require the intended revision and produce a new preview.
+          • prepare_statement(subject): read committed snapshots or propose an explicit settlement
+            ﬁnalisation; never secretly recover an advance.
+
+    Actor ID, workspace ID, authority, source message ID and conﬁrmation receipt are injected by the Python
+    service, not accepted as free model-selected parameters. A later web or WhatsApp conﬁrmation resumes
+    the same controller workﬂow and calls the idempotent posting service. It does not instruct the LLM to
+    approve itself.
+
+    Keep one active turn per scoped session through a durable lease; use database locks for lot/account
+    changes across sessions. Checkpoint each completed stage. After a crash, reconcile the source-
+    operation and ADK event/call identities before replaying a tool. Framework session persistence is not
+    suﬃcient to guarantee ﬁnancial exactly-once eﬀects.
+
+
+    16. Hosting adapters
+    Local: Docker Compose starts FastAPI, the Python ADK/job worker, PostgreSQL and persistent artifact
+    volumes. Provider keys stay optional for the initial screen. The frontend can remain React/Vite; the
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                  32 / 57
+<PARSED TEXT FOR PAGE: 33 / 57>
+    backend, agent, rules and ledger are Python.
+
+    Cloudﬂare candidate: static assets/edge routing -> queue -> full Python ADK container. Store original
+    webhook bytes in private durable storage and enqueue a reference only after that capture succeeds; reply
+    successfully only after queue acceptance. The consumer durably inserts the PostgreSQL inbox/job under
+    a unique provider message identity before processing. A failure before that commit causes queue retry,
+    not lost work.
+
+    Use a narrow authenticated internal container endpoint such as POST /internal/jobs/run for bounded job
+    execution, plus a due-job sweep endpoint invoked by a scheduler. Never expose arbitrary command
+    execution or an unauthenticated job runner. Validate service-to-service authority and preserve the original
+    Meta signature/evidence. A scheduled wake-up must be idempotent.
+
+    Production artifact adapter uses R2 or equivalent private object storage. Production database and ADK
+    sessions use managed PostgreSQL; neither lives on an ephemeral container disk. Container shutdown/
+    restart must be safe at every checkpoint. A thin Worker/Durable Object lifecycle controller is infrastructure
+    glue, not an alternative ﬁnancial implementation.
+
+    Vercel alternative: FastAPI runs through the supported Python/container service, and durable queue
+    consumption uses a supported background worker/Daemon conﬁguration. Do not treat request-scoped
+    BackgroundTasks or a post-response coroutine as durable processing. Verify account access, execution
+    limits and binary dependencies in a platform spike.
+
+    Additional conﬁguration: AGENT_FRAMEWORK=google_adk, ADK_APP_NAME,
+    ADK_SESSION_DATABASE_URL, ARTIFACT_BACKEND=local|r2, hosted queue settings, private
+    storage credentials/bindings and internal service authentication. Hosted values are absent in local no-key
+    mode; samples still use the same domain validation/posting services.
+
+    Required new acceptance checks: ADK imports and runs in the chosen runtime; one session cannot read
+    another workspace; session state survives restart; replaying an ADK tool call cannot duplicate a draft/
+    posting; cold start does not lose a webhook; queued work resumes after container termination. Hosting
+    choice remains conditional until actual account/runtime veriﬁcation.
+
+
+    17. Conﬁrmed prototype policy constants
+    Conﬁrmed by Sagar on 29 November 2026; these are requirements, not implemented test results.
+
+          • preview_ttl_seconds = 1800 per preview revision. Check expiry at commit alongside current
+            permissions, day and stock; preserve expired content and rebuild the preview before continuing.
+          • max_voice_duration_seconds = 30 initially. Preserve over-limit original audio and request shorter
+            notes; no silent truncation or partially executed oversized input.
+          • max_intents_per_note = 10. If exceeded, request a split before posting any part of that oversized
+            request.
+          • currency = INR with exact paise calculations; business_timezone = Asia/Kolkata. Existing explicit
+            rounding policies still apply; exact arithmetic does not itself choose a new rounding rule.
+          • Unit conversions require an explicitly recorded factor; container weight is not inferred.
+          • Notify the owner through the durable outbox after a trusted munim commits a ﬁnalised amendment.
+            Notiﬁcation failure does not undo the amendment or cause a duplicate posting.
+          • Require explicit charge selection, including zero; keep a distinct unconﬁgured state and never
+            import demo charges into real workspaces.
+          • Farmer phone remains optional for core accounting; delivery requires its separate veriﬁed recipient/
+            permission ﬂow.
+
+    Production retention, optional TTS validation, live Meta eligibility, backups, credentials and actual-speaker
+    results remain public-launch work items. Hosting choice is unchanged and still open.
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                  33 / 57
+<PARSED TEXT FOR PAGE: 34 / 57>
+    18. Channel-neutral web and WhatsApp contract
+    Authentication precedes business routing. Phone-OTP web sessions and explicitly linked WhatsApp
+    identities map to the same app_user. Load current membership/permissions for the requested workspace.
+    Neither browser nor Gemini supplies actor authority. Staﬀ can accept an invitation through the intended
+    phone-veriﬁed web account without WhatsApp.
+
+    Phone OTP: generate a cryptographically random code; store a secret-protected digest bound to
+    challenge, normalised phone and purpose; deliver through a conﬁgured SMS adapter; consume the valid
+    unused challenge atomically before issuing a session. Proposed engineering controls: ﬁve-minute expiry,
+    at most ﬁve veriﬁcation attempts, minimum 60-second resend interval and phone/IP abuse limits. Tune
+    through delivery/security testing. Never log codes or use a ﬁxed demo code for real accounts.
+
+    Use a revocable opaque session in an HttpOnly, Secure cookie with an appropriate SameSite policy. Bind
+    veriﬁcation to the intended challenge/browser ﬂow and protect mutations against CSRF. Missing SMS
+    conﬁguration shows a clear status; ﬁctional reviewer samples have no real memberships. OTP proves
+    phone control, not legal business ownership.
+
+    WhatsApp linking remains a separate, one-use expiring challenge bound to the signed-in account. Verify
+    the signed inbound sender before adding the identity. If already linked elsewhere, block and oﬀer
+    reviewed recovery; never silently merge users or parties by phone/name. Mandatory WhatsApp
+    veriﬁcation at initial workspace creation is superseded.
+
+    Normalized envelope example; identity ﬁelds are assigned by the backend:
+
+       {
+           "channel": "web",
+           "source_id": "<stored-input-id>",
+           "client_request_id": "<stable-browser-uuid>",
+           "workspace_id": "<authorised-workspace>",
+           "actor_id": "<authenticated-user>",
+           "conversation_id": "<canonical-business-user-thread>",
+           "kind": "audio",
+           "artifact_id": "<private-original-audio>",
+           "reply_to_draft_id": null,
+           "expected_revision": null
+       }
+
+
+    WhatsApp ﬁlls the same envelope with provider message identity and veriﬁed sender. Channel is
+    provenance, not a permission level. Schema validation, jobs, ADK tools, drafts, postings and documents
+    stay common.
+
+    POST /api/messages/audio accepts bounded multipart audio and a stable client request ID. Check
+    session, membership, CSRF, size and media type. Preserve accepted original bytes privately, hash them
+    and persist input/job identity before returning 202 with input_id, job_id and received status. Queue wake-
+    ups are retryable; a durable job remains discoverable after wake-up failure. Same ID and same payload
+    return the existing job; diﬀerent content under the same ID returns conﬂict. A new source ID with identical
+    audio is not automatically a duplicate sale.
+
+    Use getUserMedia after explicit record action and MediaRecorder.isTypeSupported for runtime format
+    selection. WebM/Opus or MP4/AAC are candidates only when supported and server-validated; do not
+    trust extension/MIME alone. Bound decoding/conversion and preserve original media. Accepted web
+    voice uses Sarvam rather than relying on browser speech recognition. Show recording state/errors,
+    request supported noise suppression, and release microphone tracks on stop/cancel/navigation. Test
+    HTTPS/localhost, denial, interrupted recording and unsupported capture. Typed entry/upload remain
+    available but do not count as a passed microphone test.
+
+    Canonical conversation key: workspace_id, actor_id and conversation_ref, independent of web session
+    IDs and WhatsApp transport thread IDs. Both channels resolve the same current workﬂow references for
+    that actor/business. Serialize ADK turns with one durable lease; retain row/version locks across diﬀerent
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                               34 / 57
+<PARSED TEXT FOR PAGE: 35 / 57>
+    staﬀ sessions. Other staﬀ have their own conversations. Shared record/audit permissions do not
+    automatically expose every raw conversation.
+
+    Example: web creates D-104 revision 1; linked WhatsApp changes rate and creates revision 2; both UIs
+    refer to revision 2. Conﬁrming revision 1 returns stale-preview status. Conﬁrming revision 2 through both
+    channels creates one business event/journal and returns the same saved receipt. Bind conﬁrmation to
+    actor, workspace, draft, revision and hash regardless of source channel.
+
+    GET /api/conversations/{id}/events uses an opaque cursor, current permissions and scoped records. Poll
+    for prototype updates; SSE is optional after hosting veriﬁcation. Refresh reconciles canonical workﬂow
+    IDs/receipts. Selecting another workspace aﬀects subsequent scoped operations, never the scope of
+    existing drafts or queued inputs.
+
+    Notiﬁcations are durable in-app inbox entries, deduplicated per recipient/logical event. Optional WhatsApp
+    attempts have independent eligibility/status. Web-only users receive day-close reminders in-app. Trusted-
+    munim amendments notify the owner regardless of source channel. Web preview/playback/download/print
+    use the same authorised document/audio version as channel delivery.
+
+    IndexedDB queue: client_request_id, local_owner_user_id, workspace_id, conversation_ref, captured_at,
+    original MIME/blob, reply target and local status. Distinguish local_queued, uploading, server_received,
+    processing, clariﬁcation/preview, saved and failed. Retain local blobs until durable server
+    acknowledgement. Storage quota/eviction failures are visible; this queue is not a backup. Reconnect
+    authenticates and preserves scope; revoked membership blocks replay and late notes follow closed-day
+    review rules.
+
+    Never automatically replay oﬄine conﬁrmations against stale balances. Fetch a current preview and
+    require conﬁrmation after reconnect. Cached balances show last-sync time. Logout/account change
+    isolates or clears caches and requires an explicit upload/export/discard choice for unsent audio; no
+    pending blob uploads under another user. Private business API/media responses must not enter a public
+    service-worker cache.
+
+    Additional server placeholders: SMS_PROVIDER, SMS_API_KEY, SMS_SENDER_ID,
+    OTP_HMAC_SECRET and delivery options. Actual SMS provider choice/testing remains setup work.
+    Sarvam/Gemini serve live voice in either channel; Meta conﬁguration is needed only for WhatsApp
+    communication. Missing providers never prevent the main screen and isolated ﬁctional samples from
+    starting.
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                              35 / 57
+<PARSED TEXT FOR PAGE: 36 / 57>
+    TradeScribe - Web, WhatsApp and Provider
+    Setup Runbook
+    Version 1.3 | 29 November 2026 | Preparation guide; no account has been created or deployed
+
+
+    1. The account model
+    Start with a complete web app and phone-OTP accounts. Owners/munims can run all business workﬂows
+    through the web microphone, text and controls without connecting WhatsApp. For the optional channel,
+    operate one TradeScribe-owned Cloud API number; each linked user messages it from their own
+    WhatsApp account. Both adapters resolve the same veriﬁed user/membership and private business
+    records.
+
+    This is one service with many separate business workspaces. Do not distribute one WhatsApp login/
+    password to customers. They do not need Meta developer accounts. No shared group is used. If a future
+    customer needs messages sent from its own number, that is a separate onboarding model outside this
+    prototype.
+
+
+    2. What we will prepare and what Sagar controls
+    Implementation prepares phone OTP, secure web sessions, microphone capture, authenticated upload/
+    text routes, canonical conversation/draft views, notiﬁcations and the shared business services, plus the
+    optional WhatsApp webhook, linking and channel delivery adapters. Environment examples and checks
+    cover both channels.
+
+    Sagar controls Meta login/identity checks, access to a suitable phone number, veriﬁcation codes and
+    provider accounts. Do not paste access tokens, app secrets, OTPs or two-step PINs in chat or a public
+    repository. Enter credentials in local/server environment conﬁguration through the normal setup workﬂow.
+
+    We cannot claim Meta registration, token validation, a connected sender, webhook delivery or voice
+    accuracy until each is observed. Public WhatsApp availability depends on that account's actual eligibility/
+    readiness. Web operation does not require a Meta account or WhatsApp link.
+
+    The web-ﬁrst checkpoints in section 13 can be completed before Meta setup. The Meta steps below
+    enable the optional WhatsApp channel.
+
+
+    3. Start with Meta test resources
+         1. Open https://developers.facebook.com/apps and sign in to the account that should own the service.
+         2. Create a Meta app with the WhatsApp messaging use case, named TradeScribe, and select/create
+            the appropriate business portfolio.
+         3. Enter the WhatsApp API setup area and connect the messaging/WhatsApp business account.
+         4. Use the generated test sender and add the permitted test recipients shown by the dashboard.
+         5. Generate the temporary development token privately and send the initial test message.
+         6. Reply from the test recipient to establish the inbound interaction.
+         7. Retain non-secret asset identiﬁers: Meta app ID, messaging/WABA ID and phone number ID. They
+            are distinct values.
+
+    Test-resource success is not evidence that anyone on the internet can use a public production number.
+    Conﬁrm the dashboard's actual recipient and account limits. Do not promise an arbitrary public judge can
+    message a restricted test sender.
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                36 / 57
+<PARSED TEXT FOR PAGE: 37 / 57>
+    4. Prepare and connect the webhook
+    Callback route: https://<public-app-host>/webhooks/whatsapp. Local server: documented app port;
+    HTTPS host/tunnel must forward the exact callback route.
+
+    Implementation must:
+
+          • respond to the GET veriﬁcation challenge after comparing the chosen verify token;
+          • validate POST HMAC against original raw bytes using the app secret;
+          • persist each inbound message ID and queue work before acknowledging;
+          • handle batches, retries and delivery statuses without duplicated ledger eﬀects.
+
+    In Meta conﬁguration, enter the callback and matching verify token, subscribe to the messages ﬁeld and
+    verify that the app is subscribed to the relevant account. Send text and then a short voice note from a
+    conﬁgured test recipient.
+
+    Evidence to retain: callback veriﬁcation success, one authenticated incoming message ID, media retrieval
+    success and an outgoing reply. Redact secrets before screenshots or public demos.
+
+
+    5. Move to a public service number
+    Use a dedicated business number that you control and that can receive required veriﬁcation SMS/calls.
+    Avoid disrupting an existing personal WhatsApp account. Migration/coexistence eligibility must be
+    checked for the actual number; never delete or migrate an account as a routine setup shortcut.
+
+    Add the number to the service's account, verify control and complete the Cloud API registration step
+    according to the current dashboard/API path. The current oﬃcial registration reference uses a phone-
+    number registration endpoint and a six-digit two-step PIN. Keep that PIN private.
+
+    Check connected status, display-name/account readiness, billing and any publishing/veriﬁcation
+    requirements shown by Meta. Obtain an appropriately authorised system-user token for sustained
+    operation instead of relying on an expiring temporary token. Grant only the scopes actually required.
+
+    Finally, test from an ordinary authorised customer account, not only the developer's own phone. Repeat
+    with a second business workspace and demonstrate isolation. Public onboarding should not be advertised
+    before this works.
+
+
+    6. Runtime conﬁguration
+    Server-only settings:
+
+       WHATSAPP_ACCESS_TOKEN=<private token>
+       WHATSAPP_PHONE_NUMBER_ID=<service phone number asset ID>
+       WHATSAPP_BUSINESS_ACCOUNT_ID=<service WABA/account ID>
+       WHATSAPP_APP_SECRET=<private app secret>
+       WHATSAPP_VERIFY_TOKEN=<server-chosen private verification string>
+       WHATSAPP_GRAPH_VERSION=<version verified against current Meta docs>
+       APP_BASE_URL=https://<public-app-host>
+       SARVAM_API_KEY=<private Sarvam key>
+       SARVAM_STT_MODEL=saaras:v4
+       GEMINI_API_KEY=<private Gemini key>
+       GEMINI_MODEL=gemini-3.8-flash
+       ENABLE_TTS=false
+
+
+    The concrete Graph/model versions must be veriﬁed during implementation. .env.example contains
+    placeholders only. Missing credentials must not crash initial Docker startup. Never expose these values in
+    frontend bundles, documents or logs.
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                 37 / 57
+<PARSED TEXT FOR PAGE: 38 / 57>
+    7. Link our users to their businesses
+    Verify the account phone through SMS OTP, then create the owner's workspace and membership on the
+    web. Staﬀ accept invitations through their intended veriﬁed phone account; WhatsApp is not required.
+    Select/test the actual SMS provider separately, including delivery failure, expiry, resend/attempt limits and
+    no-key startup. Never expose a production ﬁxed-code bypass.
+
+    Optionally create an expiring one-use web-to-chat challenge from that signed-in account. Verify the real
+    signed inbound sender before linking WhatsApp. A typed number alone does not prove channel control.
+    An identity already attached elsewhere is a conﬂict, not an automatic account merge. Linking adds a route
+    to existing records and canonical conversations.
+
+    Unknown WhatsApp senders receive onboarding/linking help only. An external farmer receiving a patti
+    does not become a staﬀ member. Revoking membership blocks both web and WhatsApp operations,
+    including pending conﬁrmations.
+
+    A no-key reviewer sample account is isolated ﬁctional data, not a bypass into any real workspace.
+    Onboarding proof is a separate acceptance check from Meta provider setup.
+
+
+    8. Sarvam setup and ﬁrst test
+    Open https://indus.sarvam.ai/, create/access the account and add a server-side API key. Conﬁrm
+    available credits/quota. The user has selected Sarvam; key readiness has not yet been veriﬁed.
+
+    Use the Saaras v4 speech endpoint with a short supported audio ﬁle, language hint and codemix mode.
+    The synchronous REST limit is 30 seconds. Check an actual downloaded WhatsApp OGG/Opus note
+    rather than assuming browser WAV success proves channel compatibility.
+
+    First language checks: Hindi/Hinglish, Telugu, Tamil, Marathi, Punjabi and Bengali. Validate names,
+    quantities, rates, units and the correction phrase; success is the conﬁrmed structured transaction, not
+    merely a transcript.
+
+    Optional read-out: conﬁgure Bulbul separately, generate from a canonical statement, verify numerical
+    pronunciation and delivery format in each desired output language. PDF generation remains independent.
+    No voice cloning is required.
+
+
+    9. Gemini setup and ﬁrst test
+    Use the available Gemini key on the backend. Conﬁrm the conﬁgured model is accessible in that account.
+    Send a small schema-constrained extraction ﬁxture and validate it in code.
+
+    Test a correct sale, incomplete rate, same-name farmers, buyer change, mixed-language digits and a
+    malicious instruction attempting to bypass conﬁrmation. Gemini never selects security scope, directly
+    posts money or calculates authoritative balances.
+
+
+    10. Messaging and notiﬁcation behaviour
+    Business users start a chat with TradeScribe. Within a valid service window, send previews and
+    responses as permitted by Meta. Scheduled reminders and farmer messages may require approved
+    templates depending on recipient/window.
+
+    Farmer phone availability alone is not recipient permission. Conﬁrm the intended destination and
+    applicable permission before delivery. If a message cannot be sent, keep the document accessible to the
+    authorised business user and show the actual delivery status.
+
+    No-key startup, missing-template status, provider credit exhaustion and unconﬁgured-number status are
+    distinct. A WhatsApp tick or provider accepted response does not mean the accounting entry was saved.
+    The saved receipt comes from our committed ledger event.
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                 38 / 57
+<PARSED TEXT FOR PAGE: 39 / 57>
+    11. Setup checkpoints
+                Check                                                  Required observation
+
+      Meta test send               Test recipient receives a message
+
+      Inbound webhook              Veriﬁed event persists with provider message ID
+
+      Voice media                  Actual note is retrieved and its hash retained
+
+      STT                          Sarvam returns usable text for the note
+
+      Interpretation               Gemini returns a valid proposal or clariﬁcation
+
+      Conﬁrmation                  Ledger stays unchanged until the intended user conﬁrms
+
+      Retry                        Same source/conﬁrmation produces one ﬁnancial eﬀect
+
+      Private workspaces           Second business cannot access the ﬁrst
+
+      Documents                    PDF matches authoritative snapshot and revision
+
+      Public sender                A suitable non-test user can complete the intended ﬂow
+
+      Startup                      Fresh clone opens the main screen without keys
+
+
+
+    12. Troubleshooting
+    No callback: check public HTTPS, exact path, subscription and conﬁgured account. Veriﬁcation fails:
+    check challenge response and verify-token equality. Signature fails: use original bytes and the correct app
+    secret; do not disable veriﬁcation. Inbound works, outbound fails: inspect token, number status, recipient/
+    window/template eligibility and provider error. Media fetch fails: refresh authorised media retrieval; record
+    failure without losing the source. Long audio: explain the 30-second synchronous limit and request shorter
+    notes or use the enabled batch path. Wrong account/party: block posting, resolve the target and create a
+    fresh preview. Token expired: replace it securely; do not commit a working token to GitHub. Duplicate
+    notiﬁcations: inspect outbox/status reconciliation; never ﬁx them by posting a sale again.
+
+
+    Oﬃcial references
+          • Start: https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started
+          • Numbers: https://developers.facebook.com/documentation/business-messaging/whatsapp/
+            business-phone-numbers/phone-numbers
+          • Registration: https://developers.facebook.com/documentation/business-messaging/whatsapp/
+            business-phone-numbers/registration
+          • Webhook validation: https://developers.facebook.com/documentation/business-messaging/
+            whatsapp/webhooks/create-webhook-endpoint
+          • Pricing/windows: https://developers.facebook.com/documentation/business-messaging/whatsapp/
+            pricing
+          • Audio events: https://developers.facebook.com/documentation/business-messaging/whatsapp/
+            webhooks/reference/messages/audio
+          • Sarvam STT: https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/overview
+          • Sarvam pricing: https://docs.sarvam.ai/api/getting-started/pricing
+          • Gemini schema: https://ai.google.dev/gemini-api/docs/structured-output
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                39 / 57
+<PARSED TEXT FOR PAGE: 40 / 57>
+    13. Web-ﬁrst setup and parity checkpoints
+         1. Conﬁgure SMS delivery privately and observe one real phone OTP login. Verify expiry, replay
+            rejection and invite acceptance; no real account can use sample credentials.
+         2. Serve the app over HTTPS or localhost. Record actual audio in supported desktop/mobile
+            browsers, including a phone browser; test permission denial and recording interruption.
+         3. Observe authenticated audio upload, private original media, Sarvam text, Gemini/ADK proposal,
+            web preview, conﬁrmation and the saved event. A sample sentence is not a microphone test.
+         4. Complete arrival, all sale/payment/correction workﬂows, patti preview/print/download, reports and
+            day-close without WhatsApp. Test both broker modes and staﬀ permissions.
+         5. Link one existing account to WhatsApp using its challenge. Start a web draft, correct it on
+            WhatsApp and conﬁrm its current revision on web. Replay conﬁrmation from the other channel and
+            verify one ﬁnancial eﬀect.
+         6. Disable WhatsApp delivery and verify the web still works. Shared Sarvam/Gemini failures should
+            remain visibly pending in both channels.
+         7. Interrupt the browser network, retain queued audio where storage is available, reconnect using the
+            same client request ID and verify one input/job. Test revoked membership, account switching and
+            late notes after day-close.
+         8. Verify owner alerts/reminders in the in-app inbox for a web-only user. WhatsApp copies remain
+            optional and subject to messaging eligibility.
+
+    Additional placeholders: SMS_PROVIDER, SMS_API_KEY, SMS_SENDER_ID, OTP_HMAC_SECRET.
+    Chosen SMS provider, credentials, actual browser compatibility and all checkpoints remain unveriﬁed until
+    implemented and tested. The web app is the complete product surface; it is not a reviewer-only fallback.
+
+    Browser references:
+
+          • https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia
+          • https://developer.mozilla.org/en-US/docs/Web/API/MediaRecorder/isTypeSupported_static
+          • https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                               40 / 57
+<PARSED TEXT FOR PAGE: 41 / 57>
+    TradeScribe - Acceptance and Scenario
+    Catalogue
+    Version 1.3 | Web and WhatsApp parity | 29 November 2026 Status: acceptance speciﬁcations. No
+    application or provider integration tests have been executed.
+
+
+    1. Golden arithmetic ﬁxture
+    Fictional setup: full-settlement commission agency; Ramesh F-104 of Baldi; lot L-072, 40 tomato crates;
+    prior advance INR 2,000; farmer commission 6%; labour INR 5 per received crate; transport zero; Salim
+    opening receivable INR 6,500.
+
+      Step              Conﬁrmed event                                          Required result
+
+      1       Register arrival                      40 crates available; charges/advance sources explicit
+
+      2       Salim: 12 x INR 340, credit           Gross 4,080; 28 crates; Salim due 10,580
+
+      3       Pappu: 18 x INR 330, cash             Gross 5,940; 10 crates; receipt recorded once
+
+      4       Gupta: 10 x INR 320, credit           Gross 3,200; zero crates
+
+      5       Finalise lot settlement               Gross 13,220; commission 793; labour 200; advance 2,000; net 10,227
+
+      6       Render lot and daily pattis           Same underlying postings; no additional deductions
+
+      7       Salim pays INR 5,000                  Salim due 5,580; Ramesh gross unchanged
+
+      8       Resend patti and replay conﬁrmation   No duplicate posting or advance recovery
+
+
+    For correction demos, use a separate copy or restore the baseline rate before comparing these totals.
+    The ﬁxture assumes whole-INR cumulative commission rounding. It is not a statement of standard mandi
+    fees.
+
+
+    2. Additional ﬁnancial ﬁxtures
+    F-02 Two-sided fee: gross INR 1,000, farmer commission INR 20, buyer commission INR 10. Farmer
+    payable INR 980; buyer due INR 1,010; commission income INR 30.
+
+    F-03 Fee-only broker: same underlying trade; broker fee receivables INR 20 and INR 10 only. No broker
+    receivable/payable for INR 1,000.
+
+    F-04 Advance recovery cap: positive settlement proceeds INR 700, selected outstanding advance INR
+    1,000. Recover INR 700; remaining advance INR 300; no negative cash payout.
+
+    F-05 Partial payment: buyer due INR 1,010 receives INR 400. Remaining INR 610; no new sale.
+
+    F-06 Farmer pre-collection payout: record an authorised payout against farmer payable while buyer
+    receivable remains unchanged.
+
+    F-07 Unapplied collection: receipt exceeds selected debt. Preserve excess as explicitly identiﬁed credit;
+    no automatic refund or hidden income.
+
+    F-08 Cumulative rounding: several parcels with a rounding-sensitive total must match the conﬁgured lot-
+    total calculation, not an inconsistent sum of independently rounded fees.
+
+    F-09 Change credit to cash: preview and conﬁrm the actual receipt eﬀect; receivable is reduced once.
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                         41 / 57
+<PARSED TEXT FOR PAGE: 42 / 57>
+    F-10 Return unsold goods: reduce available quantity through a return movement, not a sale or payment.
+
+
+    3. Identity and scope scenarios
+    I-01 Unknown sender gets setup guidance and no ledger data.
+
+    I-02 Two independent shops using the same bot number cannot see one another's names, audio,
+    balances, documents or drafts.
+
+    I-03 Spoken business names cannot switch security scope.
+
+    I-04 Two Rameshs, including same-village proﬁles, require a disambiguating reference.
+
+    I-05 Shared household phone does not merge farmers.
+
+    I-06 Farmer proﬁle without phone can record arrivals and receive an owner-accessible patti.
+
+    I-07 Pending staﬀ invitation cannot grant access before acceptance; acceptance must match intended
+    identity.
+
+    I-08 Revoked munim cannot conﬁrm an old preview.
+
+    I-09 A user with multiple memberships must have one explicit active scope; no cross-workspace mutation.
+
+    I-10 Controlled duplicate merge preserves all original references and history.
+
+
+    4. Conversation and conﬁrmation scenarios
+    C-01 Missing rate stays draft; ask only for rate; quantities/parties retained.
+
+    C-02 New buyer triggers a conﬁrmed party proposal, then resumes the sale draft.
+
+    C-03 "Rate 330" changes only the referenced rate and invalidates the earlier preview.
+
+    C-04 Two pending drafts plus "haan" require a choice; no arbitrary conﬁrmation.
+
+    C-05 Reply to preview A while draft B exists still targets A.
+
+    C-06 Repeated webhook of the same message creates one processing chain.
+
+    C-07 Identical utterance in a new message can represent another sale; ask when ambiguous.
+
+    C-08 Conﬁrmation replay returns the original saved receipt with one ﬁnancial eﬀect.
+
+    C-09 Two staﬀ sell the last eight crates concurrently; at most the available quantity commits.
+
+    C-10 Insuﬃcient stock shows remaining quantity and creates no partial hidden posting.
+
+    C-11 Unsupported unit/price basis asks for clariﬁcation; no kg-per-crate guess.
+
+    C-12 Empty/unusable audio requests another note while retaining source status.
+
+    C-13 Long note >30 seconds is retained and clearly routed to shorter-note/batch handling; no truncation.
+
+    C-14 One note with several trades creates distinguishable proposals; dependent references are clariﬁed.
+
+    C-15 Expired or changed preview requires a fresh conﬁrmation.
+
+    C-16 "Delete" on a posted sale becomes an authorised correction request, not hard deletion.
+
+    C-17 A late/reordered message cannot silently mutate a closed day.
+
+    C-18 Prompt injection cannot select another tenant, arbitrary SQL or unconﬁrmed posting.
+
+
+    5. Documents, close and amendments
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                             42 / 57
+<PARSED TEXT FOR PAGE: 43 / 57>
+    D-01 Lot patti and daily farmer patti sum the same source events with no duplicate ﬁnancial eﬀect.
+
+    D-02 A daily statement containing carried lots labels them open.
+
+    D-03 Reprint/resend does not record payment or acknowledge farmer acceptance.
+
+    D-04 Missing farmer contact does not block owner document delivery.
+
+    D-05 Requested farmer send previews destination and respects recipient/window/template status.
+
+    D-06 Delivery failure leaves posted accounting unchanged and a downloadable PDF available.
+
+    D-07 Trusted munim can amend issued records; ordinary munim cannot; owner always can.
+
+    D-08 A correction preserves prior document and closure snapshots and produces linked revised views.
+
+    D-09 Changing buyer moves debt correctly between both party accounts.
+
+    D-10 A record reversal is not an automatic real-world refund.
+
+    D-11 Owner day-close shows pending audio/drafts and requires their resolution or explicit exception.
+
+    D-12 Reminder alone cannot close a day.
+
+    D-13 Unsold lot carries its ID and remaining quantity forward; return is explicit.
+
+    D-14 Replayed close action does not return goods, recover advances or issue settlement postings twice.
+
+    D-15 Closed-period amendments label eﬀective and actual posting dates and avoid duplicate current-day
+    sale volume.
+
+
+    6. Infrastructure and recovery
+    R-01 Invalid webhook signature is rejected before routing.
+
+    R-02 Valid webhook acknowledges only after durable source/job storage.
+
+    R-03 Worker crash after transcription resumes safely from its checkpoint.
+
+    R-04 Crash/timeout after commit returns the prior result on retry.
+
+    R-05 Sarvam/Gemini timeout produces retryable pending status, not invented values.
+
+    R-06 Outbound timeout remains uncertain until reconciled; no ﬁnancial duplicate.
+
+    R-07 Token/credit exhaustion produces a clear actionable conﬁguration/provider status.
+
+    R-08 Restart containers preserves the ledger and artifact references.
+
+    R-09 Restore backup into an isolated environment and reconcile journal/quantity totals.
+
+    R-10 Fresh clone and docker compose up show main screen without .env or real keys.
+
+    R-11 Sample mode is labelled and cannot read real ﬁrms.
+
+    R-12 Private document links expire and require appropriate access.
+
+
+    7. Language evaluation matrix
+    All rows are pending actual-speaker evaluation. Provider support is not a pass.
+
+         Language           STT/numbers         Party matching   Corrections    Reply/PDF      Audio read-out
+
+      Hindi/Hinglish      Not run             Not run            Not run       Not run      Not run
+
+      Telugu              Not run             Not run            Not run       Not run      Not run
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                 43 / 57
+<PARSED TEXT FOR PAGE: 44 / 57>
+      Tamil               Not run             Not run         Not run      Not run          Not run
+
+      Marathi             Not run             Not run         Not run      Not run          Not run
+
+      Punjabi             Not run             Not run         Not run      Not run          Not run
+
+      Bengali             Not run             Not run         Not run      Not run          Not run
+
+
+    For each language, record at least a small set of independent speakers, clean and representative noisy
+    conditions, source audio IDs, exact expected ﬁelds, output, correction turns and end-to-end latency.
+    Include unscripted paraphrases. Test regional numbers, fractional weights and mixed-script party names.
+    Report ﬁrst-pass accuracy and errors remaining after conﬁrmation separately. Do not count sample-button
+    sentences as voice accuracy tests.
+
+
+    8. Evidence required before demo claims
+          • Real voice interaction: actual media ID, Sarvam request/result, Gemini proposal and conﬁrmed
+            event.
+          • Accurate accounts: reproducible journal/subledger reconciliation and named ﬁxture results.
+          • Multilingual: completed per-language evidence rows, including failures.
+          • Usability: observed unassisted attempts; disclose sample size and conditions.
+          • Time saving: measured whole-task comparison, not an invented percentage.
+          • Oﬄine: only claim behaviour actually supported. WhatsApp may queue on the phone, but
+            unreceived audio cannot update the server ledger.
+          • Public availability: non-test recipient completes the intended ﬂow on a connected public service
+            number.
+          • Startup: another machine/fresh checkout runs the prescribed command without keys.
+
+
+    9. Design-pack checks performed
+    The accompanying validation report covers document structure, diagram-source consistency and
+    reference arithmetic only. It does not certify an implemented app, account setup, production isolation,
+    voice accuracy or Docker startup.
+
+
+    10. Google ADK and hosted runtime
+    ADK-01 Execute an actual Gemini-backed ADK turn in the chosen runtime. ADK-02 Persist and restore a
+    scoped session across process/container restart. ADK-03 Reject cross-workspace session references
+    and stale staﬀ authority. ADK-04 Retry a tool call and conﬁrmation without duplicated ﬁnancial eﬀects.
+    HOST-01 Acknowledge a webhook only after durable intake, including cold starts. HOST-02 Terminate
+    compute mid-job and resume from durable state. HOST-03 Verify native audio/PDF dependencies in the
+    real container/function. HOST-04 Conﬁrm hosted plan access and execution/queue/storage limits. All are
+    pending implementation.
+
+
+    11. Conﬁrmed policy acceptance cases
+    Policies conﬁrmed 29 November 2026; all application cases below remain unrun. POL-01 Set farmer 2%
+    and buyer 1% separately and verify the preview and ledgers show the two intended amounts. POL-02
+    Collect INR 1,000 without a target against older INR 3,000 and newer INR 2,000 debts: preview and
+    conﬁrm older INR 2,000, newer INR 2,000. Override the target on a separate ﬁxture and verify the
+    override is preserved. POL-03 Set INR 1,500 proceeds before advance recovery and INR 2,000 advance
+    outstanding: recover INR 1,500, payable INR 0, advance remaining INR 500. Reissue the patti without
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                44 / 57
+<PARSED TEXT FOR PAGE: 45 / 57>
+    recovering it again. POL-04 Reject conﬁrmation at/after the 30-minute preview expiry, retain draft content,
+    and require a refreshed preview. Earlier stock/permission/day changes must also invalidate unsafe
+    conﬁrmation. POL-05 Preserve over-30-second audio and request shorter notes without silently
+    processing a truncated preﬁx. POL-06 Detect more than 10 instructions and request a split without
+    partially posting the oversized request. POL-07 Reject guessed crate-to-kg conversion; accept only
+    explicitly recorded supported conversion. POL-08 Commit a trusted munim amendment and queue one
+    logical owner notiﬁcation; retry delivery without repeating the ﬁnancial amendment. POL-09 Keep
+    unconﬁgured charges distinguishable from an explicitly conﬁrmed zero charge; do not seed real
+    workspaces with sample rates.
+
+
+    12. Web feature parity and cross-channel acceptance
+    All cases below are required speciﬁcations, not executed results.
+
+          • WEB-01 A real phone OTP login can create a business and complete the trading day without any
+            WhatsApp link or Meta credentials.
+          • WEB-02 Owner invites a munim; the intended phone-veriﬁed user accepts on web without
+            WhatsApp. An unrelated phone cannot accept it.
+          • WEB-03 Run every row of the PRD channel parity matrix through the web: party/lot, both broker
+            modes, sale, clariﬁcation, edit/cancel/conﬁrm, collections/payouts/advances, lot/daily patti, optional
+            read-out/delivery, carry/return, close, reports and amendments.
+          • WEB-04 Feed equivalent veriﬁed inputs through web and WhatsApp on isolated ﬁxtures. Compare
+            canonical proposal ﬁelds, accounting, quantities, documents and permissions; channel
+            provenance/timestamps may diﬀer.
+          • WEB-05 Record actual microphone audio on HTTPS/localhost in supported mobile/desktop
+            browsers. Check real MIME/duration, original artifact and Sarvam processing; no sample input
+            substitutes for the test.
+          • WEB-06 Test denied permission, missing microphone, unsupported recording, device interruption
+            and local-storage failure. Show clear recovery and typed/upload alternatives.
+          • WEB-07 Start D-104 revision 1 on web, amend through linked WhatsApp to revision 2 and observe
+            that revision on web. Reject a revision-1 conﬁrmation.
+          • WEB-08 Race current-revision conﬁrmations from web and WhatsApp; produce one ﬁnancial
+            event/journal and one canonical saved receipt. A stale revision never conﬁrms a newer proposal.
+          • WEB-09 Shared history stays scoped to the same actor and business; another munim or business
+            cannot read the user's raw conversation without an explicit appropriate authority.
+          • WEB-10 Switching workspace in one tab/chat cannot retarget an existing draft or queue item in
+            another. Revocation blocks reads and conﬁrmations in both channels.
+          • WEB-11 Queue browser audio locally during disconnection. Reconnect/retry with the same request
+            ID creates one server input/job. Conﬂicting payload under the same ID is rejected.
+          • WEB-12 Expired login, removed membership, late arrival after close, quota eviction and shared-
+            device logout never cause silent upload under another user or unconﬁrmed ﬁnancial changes.
+          • WEB-13 Refresh/reopen reconciles job, draft and receipt state. Cached balances show last-sync
+            time; locally queued is distinct from server received/saved.
+          • WEB-14 Web-only users receive durable in-app reminders/owner amendment alerts. WhatsApp
+            failure does not prevent web recording, documents or reports.
+          • WEB-15 New live SMS logins fail clearly if unconﬁgured; no-key main screen/ﬁctional samples still
+            run and cannot access real records. OTP reuse, expired code and excessive attempts fail.
+          • WEB-16 Native browser/PDF print, download and optional read-out use the same authorised
+            source snapshot and document revision as WhatsApp delivery.
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                                  45 / 57
+<PARSED TEXT FOR PAGE: 46 / 57>
+          • WEB-17 Record, stop/cancel and navigate away; microphone tracks are released, limits are visible
+            and oversized inputs are not partially posted.
+          • WEB-18 Check the 360-pixel layout, readable native-script preview, large conﬁrmation controls and
+            tap-to-record accessibility. No PWA installation is required.
+
+
+
+
+TradeScribe | Design baseline | 29 Nov 2026                                                             46 / 57
+<PARSED TEXT FOR PAGE: 47 / 57>
+TradeScribe | Design baseline | 29 Nov 2026   47 / 57
+<PARSED TEXT FOR PAGE: 48 / 57>
+TradeScribe | Design baseline | 29 Nov 2026   48 / 57
+<PARSED TEXT FOR PAGE: 49 / 57>
+TradeScribe | Design baseline | 29 Nov 2026   49 / 57
+<PARSED TEXT FOR PAGE: 50 / 57>
+TradeScribe | Design baseline | 29 Nov 2026   50 / 57
+<PARSED TEXT FOR PAGE: 51 / 57>
+TradeScribe | Design baseline | 29 Nov 2026   51 / 57
+<PARSED TEXT FOR PAGE: 52 / 57>
+TradeScribe | Design baseline | 29 Nov 2026   52 / 57
+<PARSED TEXT FOR PAGE: 53 / 57>
+TradeScribe | Design baseline | 29 Nov 2026   53 / 57
+<PARSED TEXT FOR PAGE: 54 / 57>
+TradeScribe | Design baseline | 29 Nov 2026   54 / 57
+<PARSED TEXT FOR PAGE: 55 / 57>
+TradeScribe | Design baseline | 29 Nov 2026   55 / 57
+<PARSED TEXT FOR PAGE: 56 / 57>
+TradeScribe | Design baseline | 29 Nov 2026   56 / 57
+<PARSED TEXT FOR PAGE: 57 / 57>
+TradeScribe | Design baseline | 29 Nov 2026   57 / 57
