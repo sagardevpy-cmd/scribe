@@ -39,8 +39,8 @@ export function InviteAccept() {
         </p>
         {config.data && !config.data.providers.sms.configured ? (
           <div className="mt-4">
-            <Alert tone="warning" live={false} title="Phone sign-in is not available yet">
-              SMS has not been set up on this server, so invitations cannot be accepted right now.
+            <Alert tone="warning" live={false} title="Phone sign-in isn't available at the moment">
+              You can accept this invitation once phone sign-in is available again.
             </Alert>
           </div>
         ) : (

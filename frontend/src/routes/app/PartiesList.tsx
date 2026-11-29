@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { PartyRole } from "../../api/types";
 import { PartyCard } from "../../components/records/PartyCard";
-import { Alert, ChoiceGroup, LinkButton, Loading, PageTitle, TextField } from "../../components/ui";
+import { Alert, EmptyState, ChoiceGroup, LinkButton, Loading, PageTitle, TextField } from "../../components/ui";
 import { useDebounced, useParties } from "../../state/queries";
 import { useWorkspace } from "../../state/workspace";
 
@@ -15,12 +15,17 @@ export function PartiesList() {
 
   return (
     <>
-      <PageTitle>Parties</PageTitle>
-      {ws.can("manage_parties") ? (
-        <LinkButton to={ws.path("parties/new")} block className="mb-4">
-          Add a farmer or buyer
-        </LinkButton>
-      ) : null}
+      <PageTitle
+        actions={
+          ws.can("manage_parties") ? (
+            <LinkButton to={ws.path("parties/new")} icon="plus" className="w-full sm:w-auto">
+              Add a farmer or buyer
+            </LinkButton>
+          ) : null
+        }
+      >
+        Parties
+      </PageTitle>
       <div className="flex flex-col gap-3">
         <TextField
           label="Search"
@@ -50,7 +55,9 @@ export function PartiesList() {
         ) : parties.isError ? (
           <Alert tone="error">{parties.error.message}</Alert>
         ) : items.length === 0 ? (
-          <p className="text-stone-700">{debounced ? `No one matches “${debounced}”.` : "No parties yet."}</p>
+          <EmptyState icon={debounced ? "search" : "users"} title={debounced ? `No one matches “${debounced}”.` : "No parties yet."}>
+            {debounced ? "Try a different spelling, reference or village." : "Add the farmers and buyers you trade with."}
+          </EmptyState>
         ) : (
           <>
             <p className="sr-only">{items.length} found</p>

@@ -4,7 +4,8 @@ import { documentKeys, documentsApi, exportPath, fetchBlob, saveBlob, type Expor
 import { Alert, Button, Card, Loading, PageTitle, SelectField, TextField } from "../../components/ui";
 import { formatQuantity } from "../../lib/decimal";
 import { formatDate, todayInKolkata } from "../../lib/format";
-import { formatPaise, isPaiseString } from "../../lib/money";
+import { formatBalanceForKey } from "../../components/app/balance";
+import { isPaiseString } from "../../lib/money";
 import { useWorkspace } from "../../state/workspace";
 
 const REPORTS: { value: ReportName; label: string }[] = [
@@ -43,7 +44,7 @@ function scalar(key: string, value: unknown): string {
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (typeof value === "number") return String(value);
   if (typeof value === "string") {
-    if (key.endsWith("_paise") && isPaiseString(value)) return formatPaise(value);
+    if (key.endsWith("_paise") && isPaiseString(value)) return formatBalanceForKey(key, value);
     if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDate(value);
     if (/quantity|remaining/.test(key)) return formatQuantity(value);
     return value;

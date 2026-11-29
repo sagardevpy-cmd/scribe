@@ -21,3 +21,9 @@
 - WhatsApp: webhook registered and verified through a public tunnel with a 60-day token; inbound delivery not yet observed (WhatsApp Business Account subscription pending its id). Outbound/inbound logic covered by signed-fixture and fake-transport tests only.
 - Hosted deployment (Render) pending API key; HOST-01…04 not run.
 - Real microphone on real devices and the six-language real-speaker matrix: not run.
+
+## Public website and app polish (2026-11-29)
+- Public site: homepage (how it works, features, built for, languages, privacy, FAQ), Hindi/English toggle, separate /signup and /login, /privacy, /terms, /contact; no provider/service status anywhere public; no "demo" wording; sample business offered only as "Explore with sample data".
+- App: shared design system, dashboard (today at a glance, needs attention, recent activity), desktop sidebar and mobile nav; signed balances shown as direction + amount, never a minus sign.
+- Independent website review (`v-site`): language claims corrected to evidence (Hindi/Hinglish voice verified; five other languages "being tested"; pattis in seven), Hindi auth pages, privacy processors (Sarvam, Gemini, Twilio, Meta) and US storage disclosed; private contact email pending from the owner.
+- Verification: release gate 9/9; browser suite 84 passed on the rebuilt image (mobile-360 + desktop-1280), including mocked and log-OTP sign-in flows.

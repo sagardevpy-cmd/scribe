@@ -86,7 +86,7 @@ test("settlement on golden-like data: gross 13,220, fee 793, labour 200; then lo
     await expect(page.getByTestId("delivery-not-configured")).toBeVisible();
     await expect(page.getByTestId("delivery-eligible")).toHaveText("No");
     await expect(page.getByRole("button", { name: "Confirm and save" })).toBeDisabled();
-    await expect(page.getByText("WhatsApp is not set up on this server, so this cannot be sent.")).toBeVisible();
+    await expect(page.getByText("Sending on WhatsApp isn't available right now, so this cannot be confirmed.")).toBeVisible();
   } else {
     await expect(page.getByTestId("delivery-eligible")).toHaveText("Yes");
   }

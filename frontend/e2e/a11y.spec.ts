@@ -51,12 +51,13 @@ test("keyboard users can reach the sample entry and see focus", async ({ page })
   await page.goto("/");
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Skip to main content" })).toBeFocused();
+  const sampleLink = page.getByTestId("explore-sample");
   let reached = false;
   for (let i = 0; i < 15 && !reached; i += 1) {
     await page.keyboard.press("Tab");
-    reached = await page.getByRole("button", { name: "Try the sample workspace" }).evaluate((el) => el === document.activeElement);
+    reached = await sampleLink.evaluate((el) => el === document.activeElement);
   }
   expect(reached).toBe(true);
-  const outline = await page.getByRole("button", { name: "Try the sample workspace" }).evaluate((el) => getComputedStyle(el).outlineStyle);
+  const outline = await sampleLink.evaluate((el) => getComputedStyle(el).outlineStyle);
   expect(outline).not.toBe("none");
 });

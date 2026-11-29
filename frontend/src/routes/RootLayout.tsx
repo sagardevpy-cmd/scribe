@@ -3,13 +3,12 @@ import { Outlet, ScrollRestoration, useLocation } from "react-router";
 
 export function RootLayout() {
   const location = useLocation();
-  const first = useRef(true);
+  const previous = useRef(location.pathname);
 
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
+    // Compare paths instead of a "first run" flag so StrictMode's double effect never steals initial focus.
+    if (previous.current === location.pathname) return;
+    previous.current = location.pathname;
     const id = window.setTimeout(() => {
       const heading = document.querySelector<HTMLElement>("main h1");
       if (heading) {

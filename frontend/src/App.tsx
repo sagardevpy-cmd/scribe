@@ -14,6 +14,10 @@ const router = createBrowserRouter([
     children: [
       { path: "/", element: <Landing /> },
       { path: "/login", lazy: () => import("./routes/Login").then((m) => ({ Component: m.Login })) },
+      { path: "/signup", lazy: () => import("./routes/Login").then((m) => ({ Component: m.Signup })) },
+      { path: "/privacy", lazy: () => import("./features/marketing/LegalPages").then((m) => ({ Component: m.PrivacyPage })) },
+      { path: "/terms", lazy: () => import("./features/marketing/LegalPages").then((m) => ({ Component: m.TermsPage })) },
+      { path: "/contact", lazy: () => import("./features/marketing/LegalPages").then((m) => ({ Component: m.ContactPage })) },
       { path: "/onboarding", lazy: () => import("./routes/Onboarding").then((m) => ({ Component: m.Onboarding })) },
       { path: "/businesses", lazy: () => import("./routes/BusinessChooser").then((m) => ({ Component: m.BusinessChooser })) },
       { path: "/invite/:token", lazy: () => import("./routes/InviteAccept").then((m) => ({ Component: m.InviteAccept })) },
