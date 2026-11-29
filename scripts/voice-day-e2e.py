@@ -1497,9 +1497,14 @@ class Day:
             b.collections["suresh"] -= 200000
             out += self.check_all()
             replay = self.http_undo(did, key)
-            if replay.status_code not in (200, 201) or replay.text != first.text:
+            same_receipt = (
+                replay.status_code in (200, 201)
+                and (replay.json().get("receipt") or {}).get("id") == (first.json().get("receipt") or {}).get("id")
+                and replay.json().get("replayed") is True
+            )
+            if not same_receipt:
                 out.append(f"undo replayed with the same Idempotency-Key -> {replay.status_code}, "
-                           f"same body: {replay.text == first.text}")
+                           f"same receipt and replayed flag: {same_receipt}")
             second = self.http_undo(did)
             if second.status_code not in (200, 201, 409):
                 out.append(f"undo again with a new key -> {second.status_code}: {second.text[:200]}")
