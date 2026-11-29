@@ -177,8 +177,6 @@ def _party_identity(p: dict[str, Any], proposals: list[dict[str, Any]]) -> str |
     return None
 
 
-
-
 def _completeness(q: dict[str, Any]) -> tuple[int, int]:
     bound = q.get("depends_on") is not None or any((q.get("fields") or {}).get(f) for f in PARTY_FIELDS)
     return (len(q.get("problems") or {}), 0 if bound else 1)
