@@ -67,18 +67,6 @@ KOLKATA = ZoneInfo("Asia/Kolkata")
 YES_ANOTHER = re.compile(
     r"^\s*(haan|han|ha|haa|yes|ji\s*haan)\b[\s,!.]*(ek\s*aur|aur\s*ek|another|one\s*more)\b", re.IGNORECASE
 )
-ASKS_USER = re.compile(
-    r"[?？؟]\s*$|बताइए|बताइये|बताएं|बताएँ|बताओ|बता दीजिए|जानना होगा|जानना है|चाहिए होगा|please (tell|say|confirm)"
-    r"|tell me|which one|batayein|bataiye|batao|bata do|kaunsa|kaun sa",
-    re.IGNORECASE,
-)
-
-
-def asks_user(text: str) -> bool:
-    """A model reply with no tool outcome that asks the user for missing information is a clarification."""
-    return bool(ASKS_USER.search(text.strip()))
-
-
 TERMINAL = ("drafted", "clarification", "answered", "rejected", "failed")
 SALE_FIELDS = ("lot_id", "buyer_id", "quantity", "rate_rupees", "price_unit", "payment_mode", "amount_received_paise")
 FIELD_LABELS = {
@@ -189,114 +177,6 @@ def _party_identity(p: dict[str, Any], proposals: list[dict[str, Any]]) -> str |
     return None
 
 
-SALE_CUES = re.compile(
-    r"(रुपय|रुपए|rupay|rupee|rupaye|\brs\b|₹|\brate\b|भाव|bhav|बेच|bech|उधार|udhaar|udhar|नकद|nakad|naqad|"
-    r"\bको\b|\bko\b)",
-    re.IGNORECASE,
-)
-COST_CUES = re.compile(
-    r"(हमाली|hamali|hammali|मजदूरी|मज़दूरी|majdoori|mazdoori|labour|labor|पल्लेदारी|palledari|transport|"
-    r"ट्रांसपोर्ट|भाड़ा|भाडा|bhada|bhaada|गाड़ी\s*भाड़ा)",
-    re.IGNORECASE,
-)
-TRANSPORT_CUES = re.compile(r"(transport|ट्रांसपोर्ट|भाड़ा|भाडा|bhada|bhaada)", re.IGNORECASE)
-HAS_NUMBER = re.compile(r"(\d|सौ|हज़ार|हजार|sau|hazaar|hazar|बीस|तीस|चालीस|पचास|bees|tees|chalees|pachaas)")
-MODE_CUES = (
-    (re.compile(r"(नकद|नगद|nakad|naqad|nagad|cash|कैश)", re.IGNORECASE), "cash"),
-    (re.compile(r"(upi|यूपीआई|gpay|phonepe|paytm)", re.IGNORECASE), "upi"),
-    (re.compile(r"(bank|बैंक|neft|rtgs|cheque|चेक)", re.IGNORECASE), "bank"),
-)
-
-
-def _text_mode(text: str) -> str | None:
-    for pattern, mode in MODE_CUES:
-        if pattern.search(text):
-            return mode
-    return None
-
-
-def routing_guard(scope: ToolScope, text: str, *, final: bool = False) -> str | None:
-    """Server-side checks on the model's tool routing. Returns a fixed nudge for one retry, or (final=True)
-    records a fixed notice so an intent the model missed is never silently lost."""
-    proposals = scope.proposals
-    live = [p for p in proposals if not p.get("superseded")]
-    # Labour/transport payment misread as an arrival: reroute an existing farmer's crop-less, quantity-less
-    # lot_intake to a cost payment.
-    if COST_CUES.search(text):
-        for p in live:
-            f = p.get("fields") or {}
-            if p["intent"] != "lot_intake" or not f.get("farmer_id") or f.get("crop") or f.get("quantity"):
-                continue
-            amount = (
-                f.get("labour_flat_paise")
-                or f.get("transport_paise")
-                or ((f.get("advance_context") or {}).get("amount_paise"))
-            )
-            fields: dict[str, Any] = {
-                "category": "transport" if TRANSPORT_CUES.search(text) else "labour",
-                "note": "Paid for the farmer's lot (voice note)",
-            }
-            missing: list[str] = []
-            if amount and int(amount) > 0:
-                fields["amount_paise"] = str(amount)
-            else:
-                missing.append("amount")
-            mode = _text_mode(text)
-            if mode:
-                fields["mode"] = mode
-            else:
-                missing.append("mode")
-            p.clear()
-            p.update(
-                {
-                    "intent": "cost_payment",
-                    "status": "ready" if not missing else "incomplete",
-                    "fields": fields,
-                    "missing_fields": missing,
-                    "ambiguities": {},
-                    "problems": {},
-                    "rerouted_from": "lot_intake",
-                }
-            )
-        suspicious = [
-            p
-            for p in live
-            if p["intent"] == "lot_intake"
-            and not (p.get("fields") or {}).get("crop")
-            and not (p.get("fields") or {}).get("quantity")
-        ]
-        has_cost = any(p["intent"] == "cost_payment" for p in live)
-        if suspicious and has_cost:
-            for p in suspicious:
-                p["superseded"] = True
-        elif suspicious and not final:
-            return (
-                "[server check] This note is a labour/transport (hamali/bhada) payment, not a new arrival. "
-                "Call propose_cost_payment for it and do not propose an arrival."
-            )
-    # A new buyer registered but the sale in the same note was dropped.
-    buyers = [p for p in live if p["intent"] == "party_create" and "buyer" in p["fields"].get("roles", [])]
-    has_sale = any(p["intent"] == "sale" for p in live)
-    if buyers and not has_sale and HAS_NUMBER.search(text) and SALE_CUES.search(text):
-        name = buyers[0]["fields"].get("display_name", "")
-        if not final:
-            return (
-                f"[server check] You registered buyer {name}; also call propose_sale for the sale in this note "
-                f"(buyer_query={name})."
-            )
-        scope.proposals.append(
-            {
-                "intent": "notice",
-                "status": "noted",
-                "fields": {},
-                "missing_fields": [],
-                "ambiguities": {},
-                "problems": {},
-                "answer": f"Buyer {name} is ready. The sale wasn't understood; after confirming the buyer, "
-                "please say the sale again.",
-            }
-        )
-    return None
 
 
 def _completeness(q: dict[str, Any]) -> tuple[int, int]:
@@ -690,13 +570,6 @@ class _Turn:
         try:
             # No transaction or connection is held while the model runs; tools open their own short ones.
             result = await providers.interpreter.interpret(turn, scope)
-            nudge = routing_guard(scope, text)
-            if nudge:
-                # One fixed server nudge in the same turn when the model's routing misses an obvious intent.
-                retry = TurnInput(**{**turn.__dict__, "text": nudge})
-                second = await providers.interpreter.interpret(retry, scope)
-                result.raw = {**result.raw, "nudge": nudge, "nudge_tool_calls": second.raw.get("tool_calls")}
-                routing_guard(scope, text, final=True)
             allowed = allowed_numbers(snapshot, text, scope.results)
             committed = sum(1 for p in scope.proposals if (p.get("execution") or {}).get("recorded"))
             problems = validate_reply(result.reply_text, allowed, committed)
@@ -798,8 +671,14 @@ class _Turn:
             elif intent == "party_create" and p["status"] == "ready":
                 draft = await self._create(actor, "party_create", p["fields"], questions)
             elif intent in ("patch", "cancel"):
+                twin = await self._recorded_twin(actor, p, proposals) if intent == "patch" else None
+                if twin is not None:
+                    # The same entry was already recorded in this turn (the model also proposed it in full):
+                    # cancel the held draft instead of completing it into a second record.
+                    p = {**p, "intent": "cancel"}
+                    notes.append(f"{twin} was already recorded from this note; the earlier open draft is closed.")
                 draft, question = await self._patch_or_cancel(actor, p)
-                action = "updated" if intent == "patch" else "cancelled"
+                action = "updated" if p["intent"] == "patch" else "cancelled"
                 if question:
                     questions.append(question)
             elif intent == "party_match":
@@ -999,7 +878,7 @@ class _Turn:
             return await self._finish_clarification(src, merged, interp)
         if not real_drafts and not notes and interp.get("model_reply"):
             text = interp["model_reply"]
-            if interp.get("clarifications") or asks_user(text):
+            if interp.get("clarifications") or text.rstrip().endswith(("?", "？")):
                 known = [
                     f
                     for c in interp.get("clarifications") or []
@@ -1369,6 +1248,27 @@ class _Turn:
             "missing_fields": ["confirm_new_buyer"],
             "server_text": True,
         }
+
+    async def _recorded_twin(self, actor: Actor, p: dict[str, Any], proposals: list[dict[str, Any]]) -> str | None:
+        """If patching this held draft would produce an entry already recorded in this same turn, return its
+        receipt ref (the patch must not become a second record)."""
+        if p.get("status") != "ready" or not p.get("draft_id"):
+            return None
+        held = await drafts.get_draft(self.engine, actor, UUID(p["draft_id"]), self.workspace_id)
+        if held["status"] not in ("awaiting_confirmation", "blocked"):
+            return None
+        target = {**(held.get("payload") or {}), **(p.get("fields") or {})}
+        for q in proposals:
+            if not q.get("executed") or q["executed"] == p["draft_id"]:
+                continue
+            done = await drafts.get_draft(self.engine, actor, UUID(q["executed"]), self.workspace_id)
+            if done["kind"] != held["kind"] or done["status"] != "committed":
+                continue
+            payload = done.get("payload") or {}
+            keys = {k for k in set(target) | set(payload) if k not in ("source_message_id", "idempotency_key")}
+            if all(_same_value(target.get(k), payload.get(k)) for k in keys):
+                return (done.get("receipt") or {}).get("short_ref") or done["kind"]
+        return None
 
     async def _patch_or_cancel(
         self, actor: Actor, p: dict[str, Any]
