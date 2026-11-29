@@ -4,6 +4,34 @@ Source: TradeScribe-Product-and-System-Design.pdf, version 3, 57 pages, supplied
 This preserves the complete text extraction across source lines 1–2669. Page markers are retained. Diagram pages 47–57 contain visuals that are not captured by text extraction; their eleven editable diagram sources are in architecture-diagrams.md. It describes a proposed design and pending tests.
 Later user decisions recorded in ../plan/DECISIONS.md override source proposals, including the selected hosting route. Verify concrete provider/SDK versions at integration time.
 
+## As-built product changes (supersedes conflicting text below)
+
+Recorded 30 November 2026. These are the user decisions in ../plan/DECISIONS.md. Where they conflict with the extracted source text below, they win. The source text is otherwise unchanged.
+
+- Login (D38): web sign-up and log-in use email and password. Passwords are argon2-hashed, attempts are rate-limited and errors do not reveal whether an account exists. Phone SMS OTP is switched off (PHONE_OTP_ENABLED=false). Email is not verified yet, and staff invites are bound to the invited email. This replaces the source's "web login uses phone OTP".
+- WhatsApp (D39): the channel is switched off (WHATSAPP_ENABLED=false). Webhook and linking routes return 404, nothing is sent and all WhatsApp UI is hidden. The site says "coming soon". The code is kept so the channel can be re-enabled once a WhatsApp Business Account exists. Document delivery to farmers through WhatsApp stays blocked as not_configured (D34).
+- Voice-only after login (D40): every business record starts from a voice note in the assistant. That covers parties, arrivals, sales, collections, payouts, advances, settlements, returns/carry, pattis, day close, corrections and owner party merge. Manual entry forms are removed. These sections are read-only views with a Speak action:
+  - Today / activity
+  - Lots and lot detail
+  - Parties and party statements
+  - Sales
+  - Money (collections, payouts, advances, costs)
+  - Settlements and pattis
+  - Statements / documents
+  - Reports
+  - Day close
+  - Inbox
+
+  Exceptions are account and business setup, team and settings, and a typed box in the assistant that is used only when the mic is unavailable and goes through the same pipeline.
+- Auto-record with questions (D41): a complete, unambiguous note is recorded at once through the same confirm controller. That means the current revision, preview hash and a deterministic idempotency key, with all rechecks in one transaction. The assistant shows what was recorded as a table. An incomplete or ambiguous note gets a follow-up question instead of a record. This replaces the per-draft Confirm tap for voice entries. Owner party merge still needs one explicit tap because it cannot be reversed.
+- Undo and correction (D41): mistakes are fixed by a voice correction ("rate was 380, not 400") or by the Undo action on a recorded entry. Both post a reversing or replacing amendment and keep the original in history. Undo is POST /api/workspaces/{id}/receipts/{draft_id}/undo, and the activity feed is GET /api/workspaces/{id}/activity.
+- Agentic assistant (D42): each turn gives Gemini, through Google ADK, a business snapshot. The snapshot holds settings, parties with balances, open lots, today's activity and this conversation's recent records. The model plans multi-step work and calls tools one at a time (serialised). Each tool resolves and validates ids and amounts, records its effect and returns the result. The model writes the reply in the user's language. Intent routing and reply templates remain only as safety nets.
+- Answer capabilities (D42): farmer payable, buyer due, lot status and stock, day summary, commission for a period, cash position, party statement and an exact calculator. All arithmetic goes through these tools and the ledger. A server-side grounding check rejects a reply if it contains an amount that is not in the tool results or the user's words, or if it claims a record that was not committed.
+- Deployment (D31, D35): one Render free web service built from the Docker image, with Neon PostgreSQL. Because Render free has no background worker, the durable job worker runs in the web process (RUN_WORKER_IN_PROCESS=true), and jobs resume after a spin-down. Artifacts (audio and PDFs) are stored in the RLS-scoped artifact_blob table in Neon. ADK sessions are in Neon's adk schema. Local Docker Compose runs migrate, app, worker and db. The Cloudflare Containers/R2 proposal was not adopted because it needs a paid plan, and authorised spend is zero.
+- Unchanged: integer paise, exact quantities, the Asia/Kolkata business day, RLS with a non-BYPASSRLS runtime role, immutable journals and versioned documents. A duplicate confirmation still has one economic effect.
+
+Diagrams: architecture-diagrams.md, version 1.4 "as built".
+
 <PARSED TEXT FOR PAGE: 1 / 57>
     TradeScribe
     Product and System Design
