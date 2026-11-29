@@ -31,6 +31,7 @@
 | D27 | Web confirmation responds saved after commit; webhook success acknowledges durable intake before asynchronous shared posting | Clarifies channel transport timing while retaining one domain controller |
 | D28 | Line gross rounds once to paise using ROUND_HALF_UP; cumulative commission still follows the source's separate whole-INR rule | Labelled technical default for an unspecified line-rounding detail; snapshot policy |
 | D29 | After each slice passes, open a PR from feat-scribe-system to main and merge it; then continue on feat-scribe-system synced with main. Supersedes the plan's "never merge main" rule | User instruction, 2026-11-29 |
-
+| D30 | SMS OTP uses Twilio Verify on trial credit (free; trial sends only to verified numbers). A `log` adapter writes codes to the server log only when APP_ENV is not production and SMS_OTP_PROVIDER=log; unset provider means login unavailable, never a universal code | User asked for the free option, 2026-11-29 |
+| D31 | Authorised paid spend is zero. Cloudflare Containers requires Workers Paid, so hosted Python on Containers is blocked; the free hosting route is re-decided with the user before slice 5. Neon free tier for hosted Postgres; R2 free tier only if it activates without charges | User instruction, 2026-11-29 |
 Append implementation decisions with date, alternatives considered when useful, consequence, verification and any user dependency.
 No paid plan activation or expenditure limit has been supplied. Verify existing account access and ask for a concrete budget decision before activating paid resources.
