@@ -53,11 +53,6 @@ export function ReceiptView({ receipt }: { receipt: Receipt }) {
             Open lot {lot.short_ref}
           </LinkButton>
         ) : null}
-        {party && party.roles.includes("farmer") ? (
-          <LinkButton to={ws.path(`lots/new?farmer=${encodeURIComponent(party.id)}`)} variant="secondary">
-            New lot for {party.display_name}
-          </LinkButton>
-        ) : null}
         {party ? (
           <LinkButton to={ws.path(`parties/${party.id}`)} variant="secondary">
             Open {party.display_name}

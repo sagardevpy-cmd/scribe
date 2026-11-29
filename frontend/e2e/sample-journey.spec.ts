@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { confirmDraft, fillIfVisible, openSample, startFarmerDraft, uniqueSuffix } from "./helpers";
+import { confirmDraft, openSample, startFarmerDraft, uniqueSuffix } from "./helpers";
+import { api, createDraft } from "./s2-helpers";
 
 interface LotItem {
   farmer: { short_ref: string };
@@ -18,35 +19,31 @@ test("sample workspace: party ambiguity, lot draft leaves stock unchanged, confi
   const farmerRef = ((await farmerLink.textContent()) ?? "").match(/F-\d+/)?.[0];
   expect(farmerRef, "receipt shows the new farmer reference").toBeTruthy();
 
+  // D41: an ambiguous same-name person is not recorded; the draft waits for an answer and offers no Confirm tap.
   await startFarmerDraft(page, workspaceId, { name });
-  await expect(page.getByRole("heading", { name: "Is this one of these people?" })).toBeVisible();
-  const candidate = page.getByTestId("candidate").filter({ hasText: locality });
-  await expect(candidate).toContainText(farmerRef!);
-  await expect(page.getByRole("button", { name: "Confirm and save" })).toBeDisabled();
-  await page.getByRole("button", { name: "No — create a new person" }).click();
-  await expect(page.getByTestId("missing-fields")).toContainText("Village or locality");
-  await expect(page.getByRole("button", { name: "Confirm and save" })).toBeDisabled();
-  await page.getByRole("button", { name: "Cancel draft" }).click();
-  await expect(page.getByTestId("draft-status")).toContainText("Cancelled");
+  await expect(page.getByTestId("draft-status")).toContainText("not saved");
+  await expect(page.getByRole("button", { name: "Confirm and save" })).toHaveCount(0);
+  await expect(page.getByTestId("voice-correction-hint")).toContainText("Answer in the assistant");
+  const pendingId = /\/drafts\/([^/?#]+)/.exec(page.url())![1]!;
+  const cancelled = await api(page, workspaceId, "POST", `/api/drafts/${pendingId}/cancel`);
+  expect(cancelled.status).toBe(200);
 
-  await page.goto(`/w/${workspaceId}/lots/new`);
-  await page.getByLabel("Farmer", { exact: true }).fill(name);
-  const option = page.getByTestId("farmer-option").filter({ hasText: farmerRef! });
-  await expect(option).toContainText(locality);
-  await option.click();
-  await expect(page.getByTestId("selected-farmer")).toContainText(farmerRef!);
-  await page.getByLabel("Crop").fill("Tomato");
-  await page.getByLabel("Unit").selectOption("crate");
-  await page.getByLabel("Quantity").fill("40");
-  await page.getByRole("radio", { name: "No advance" }).check();
-  await fillIfVisible(page, /^Transport amount for this lot/, "0");
-  await fillIfVisible(page, /^Labour amount for this lot/, "0");
-  await page.getByRole("button", { name: "Preview" }).click();
-  await page.waitForURL(/\/drafts\//);
+  // D40: no lot form; create the same draft the voice pipeline creates, then review it in the UI.
+  const farmers = await api<{ items: { id: string; short_ref: string }[] }>(page, workspaceId, "GET", `/api/parties?q=${encodeURIComponent(name)}`);
+  const farmerId = farmers.body.items.find((p) => p.short_ref === farmerRef)!.id;
+  const lotDraft = await createDraft(page, workspaceId, "/api/lots/drafts", {
+    farmer_id: farmerId,
+    crop: "Tomato",
+    quantity: "40",
+    unit: "crate",
+    advance_context: { kind: "none" },
+    transport_paise: "0",
+  });
+  await page.goto(`/w/${workspaceId}/drafts/${lotDraft.id}`);
 
   await expect(page.getByTestId("stock-before")).toHaveText("0 crates");
   await expect(page.getByTestId("stock-after")).toHaveText("40 crates");
-  await expect(page.getByTestId("draft-expiry")).toContainText("valid until");
+  await expect(page.getByTestId("voice-correction-hint")).toBeVisible();
 
   const lotsBefore = await page.evaluate(async (ws) => {
     const res = await fetch("/api/lots", { headers: { "X-Workspace-Id": ws }, credentials: "include" });

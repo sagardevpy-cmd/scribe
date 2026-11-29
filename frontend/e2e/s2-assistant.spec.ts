@@ -13,20 +13,27 @@ test("typed Hinglish sale reaches a draft or a clarification (live model)", asyn
   await createLot(page, ws);
 
   await page.getByTestId("home-speak").click();
-  await expect(page.getByRole("heading", { level: 1, name: "Speak a sale" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Speak" })).toBeVisible();
   await page.getByLabel("What happened?").fill(GOLDEN);
   await page.getByRole("button", { name: "Send", exact: true }).click();
 
   const card = page.getByTestId("job-timeline").first();
   await expect(card).toBeVisible();
-  await expect(page.getByText("Received is not saved.")).toBeVisible();
-  const outcome = page.getByTestId("job-draft").or(page.getByTestId("clarification")).or(page.getByText("This note could not be processed"));
+  await expect(page.getByText("Complete entries are recorded automatically; if anything is missing you will be asked.").first()).toBeVisible();
+  // D41 outcomes: a recorded table, a question, a waiting draft, or a visible failure. Never a silent success.
+  const outcome = page
+    .getByTestId("recorded")
+    .or(page.getByTestId("clarification"))
+    .or(page.getByTestId("job-draft"))
+    .or(page.getByText("This note could not be processed"));
   await expect(outcome.first()).toBeVisible({ timeout: 120_000 });
   test.info().annotations.push({ type: "outcome", description: (await outcome.first().innerText()).slice(0, 300) });
-  if (await page.getByTestId("job-draft").count()) {
-    await expect(page.getByTestId("job-draft").first()).toContainText("not saved");
-    await page.getByRole("link", { name: "Review and confirm" }).first().click();
-    await expect(page.getByTestId("draft-status")).toContainText("not saved");
+  if (await page.getByTestId("recorded").count()) {
+    const row = page.locator('[data-testid="recorded-row"], [data-testid="recorded-card"]').first();
+    await expect(row).toContainText(/Sale/);
+    await expect(row.getByTestId("recorded-undo")).toBeVisible();
+  } else if (await page.getByTestId("job-draft").count()) {
+    await expect(page.getByTestId("job-draft").first().getByTestId("draft-confirm")).toHaveCount(0);
   }
 });
 

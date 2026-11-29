@@ -157,3 +157,94 @@ Frontend `DraftKind` union in `frontend/src/api/types.ts` is owned by s23-fronte
 - `GET /api/documents/{id}/pdf` (authenticated download). `POST /api/documents/{id}/read-out` is not implemented (TTS disabled, D34).
 - `POST /api/unit-conversions` (owner-only explicit conversion record; POL-07/D18).
 - Runtime: the image starts `python -m app.release.serve` (migrations when RUN_MIGRATIONS_ON_START, uvicorn on `${PORT:-8000}`); ARTIFACT_BACKEND is `local` or `postgres` (R2 not implemented, D35).
+
+## Day activity feed (D40 read-only sections)
+
+`GET /api/workspaces/{workspace_id}/activity?date=YYYY-MM-DD&kind=&lot_id=&party_id=&limit=&cursor=`. The workspace comes from the path, so the endpoint needs no `X-Workspace-Id` header. It requires the `view_reports` capability (403 otherwise; a non-member gets the usual membership refusal). `date` defaults to today in Asia/Kolkata. `kind` is one of `arrival|sale|money|lot|correction|day`. `limit` is 1–200 (default 50). `cursor` is the opaque `next_cursor` from the previous page. A bad date, kind, limit or cursor returns 422 `validation_failed`. The endpoint only reads; drafts never appear (`excludes_drafts: true`).
+
+```json
+{
+  "workspace_id": "uuid", "date": "2026-11-29", "lot_id": null, "party_id": null, "day_status": "open", "kind": null, "excludes_drafts": true,
+  "items": [{
+    "kind": "sale", "subtype": "full_settlement",
+    "id": "uuid", "event_id": "uuid", "short_ref": "R-0007",
+    "occurred_at": "2026-11-29T06:12:01.123456Z", "business_date": "2026-11-29", "posting_date": "2026-11-29",
+    "parties": [{"id": "uuid", "short_ref": "F-104", "name": "Ramesh", "role": "farmer"},
+                {"id": "uuid", "short_ref": "B-001", "name": "Salim", "role": "buyer"}],
+    "lot": {"id": "uuid", "short_ref": "L-0001", "crop": "Tomato", "quantity": "40", "unit": "crate"},
+    "quantity": "12", "unit": "crate", "rate": "340.00", "amount_paise": "408000", "payment_mode": "credit", "direction": null,
+    "receipt_id": "uuid", "draft_id": "uuid", "source": "voice", "source_message_id": "uuid", "source_channel": "whatsapp",
+    "reversed": false,
+    "detail": {"deal_mode": "full_settlement", "farmer_fee_paise": "24500", "buyer_fee_paise": "0"}
+  }],
+  "next_cursor": null,
+  "totals": {
+    "arrivals_count": 2, "arrival_quantity_by_unit": {"crate": "50"},
+    "sales_count": 3, "sales_value_paise": "1322000", "fee_only_value_paise": "0",
+    "collected_paise": "1094000", "paid_out_paise": "50000", "advances_paise": "100000",
+    "intake_advances_paise": "50000", "costs_paise": "15000", "commission_paise": "79300",
+    "party_credit_applied_paise": "0"
+  }
+}
+```
+
+- Subtypes:
+  - `arrival`: `lot_intake` (new lot) or `lot_arrival`.
+  - `sale`: `full_settlement` or `fee_only`.
+  - `money`: `collection`, `payout`, `advance`, `cost_payment` or `settlement`.
+  - `lot`: `lot_return`, `lot_carry` or `lot_close`.
+  - `correction`: `amendment` or `party_merge`.
+  - `day`: `day_close`.
+- `id` is the record's own id (the sale, payment, arrival, settlement, stock return, carry, closure, amendment link, merge or close snapshot). `short_ref` is the confirmation receipt reference, or null when no receipt exists (for example an amendment replacement). To open the receipt, use `draft_id` (`/w/:ws/drafts/:draft_id` shows `draft.receipt`).
+- Ordering is newest first by event posting time. Within one event the main record comes before what it produced: a cash sale yields a `sale` item, then a `money/collection` item with `detail.sale_id`; a lot intake that hands over new cash yields an `arrival` item, then a `money/advance` item with `detail.source = "lot_intake"`.
+- `business_date` is the effective business date. Corrections are listed on the day they were posted, and `detail.original_effective_date` and `detail.prior_period` keep the original date. `day_close` uses the closed date.
+- `reversed: true` marks a record that an amendment later reversed. It stays visible because history is never edited, and it is excluded from `totals`.
+- Value formats: money is an integer-paise string. `quantity` and `rate` are exact decimal strings, and `rate` is rupees per unit with two decimals. `lot.quantity` is the lot's received total net of amendments. Only the two counts are JSON numbers.
+- `source` values:
+  - `voice` or `text`: a linkable source message exists.
+  - `system`: an event with no draft.
+  - null: confirmed through the draft API with no source message.
+- `totals` cover the whole date, ignore `kind` and `cursor`, and come from `day-summary`:
+  - `collected` = cash+upi+bank collections, so cash-sale receipts are included.
+  - `paid_out` = payouts. `advances` = advance payments. `costs` = cost payments.
+  - `commission` = `commission_accrued_paise`.
+  - `sales_value` includes fee-only produce value, which is informational and not broker money; it is repeated in `fee_only_value_paise`.
+  - `intake_advances_paise` is new cash given at lot intake, which day-summary shows only in `money_by_account`.
+- Pagination is keyset over (posting time, event, order within the event, id). Each record type is queried in SQL after the cursor, with LIMIT limit+1, and the results are merged, so cursors stay stable while new records arrive.
+- `day_status` is the `business_day.status` for the date (`open|reviewing_close|closed|closed_with_amendments`), or null when no business day row exists for it.
+- `direction` applies to money items only: `in` for collection; `out` for payout, advance and cost_payment; null for settlement and for every non-money item. `amount_paise` is always unsigned.
+- `source_channel` is the linked source message's channel (`web|whatsapp|sample`), or null when no message is linked.
+- `kind` filters by these six groups. There is no ascending-order option: clients that show time ascending reverse each day's list themselves.
+- History filters `lot_id=` and `party_id=` (uuids; 404 if not in this business, 422 if malformed) can be combined with each other, with `kind` and with `date`. Without `date` they span all dates; the plain feed defaults `date` to today. Under either filter `totals` is null. `date` and `day_status` are null unless a date was given. `lot_id`/`party_id` echo the filter.
+  - Lot history: arrivals, intake advance, sales, money rows linked to the lot (a cash-sale receipt; a cost payment only when it names the lot), settlement, return/carry/close, and amendments of any of those.
+  - Party history: arrivals and lot events of the party's lots, sales as farmer or buyer, payments to or from the party, settlements, merges naming the party, and amendments of any of those (including opening balances). Opening balances themselves and `day_close` are not listed. Records of a party merged into this one are not folded in.
+
+## Undo a recorded entry (D41)
+
+`POST /api/workspaces/{workspace_id}/receipts/{draft_id}/undo` reverses one recorded entry. `draft_id` is the recorded entry's draft id, the same as `draft_id` in activity items and `receipt.draft_id`. The endpoint creates a reversing `amendment` (action `reverse`) and confirms it at once. The original stays on record, and the activity feed then shows it with `reversed: true` next to a `correction/amendment` item.
+
+- The workspace comes from the path, so no `X-Workspace-Id` header is needed. The request needs the `X-CSRF-Token` header like every POST, plus `Idempotency-Key: <8–150 chars>`.
+- The body is optional: `{"reason": "Entered twice"}`, 3–500 chars. The default reason is "Undo from the recorded entries".
+- It requires the same capability as a manual correction (`amend_finalised`: owner and trusted).
+- Response 200:
+
+```json
+{
+  "receipt": {"id": "uuid", "short_ref": "R-0012", "draft_id": "uuid", "kind": "amendment",
+              "business_event_id": "uuid", "summary": "…", "created_at": "…Z", "result": {}},
+  "draft": {"id": "uuid", "kind": "amendment", "status": "committed", "receipt": {}},
+  "undone": {"draft_id": "uuid", "receipt_id": "uuid", "receipt_ref": "R-0007", "kind": "sale",
+             "business_event_id": "uuid"},
+  "replayed": false
+}
+```
+
+- Retrying with the same `Idempotency-Key` returns the same reversal receipt with `replayed: true` and posts nothing.
+- Errors use the standard envelope:
+  - 422 `validation_failed`: the `Idempotency-Key` header is missing or malformed, or the `reason` is bad.
+  - 404 `not_found`: no recorded entry with that draft id in this business. This also covers another business's id.
+  - 403 `forbidden`: the user lacks `amend_finalised`.
+  - 409 `already_amended`: the entry was already undone or corrected.
+  - 409 `reversal_blocked`: later dependent entries exist (e.g. a collection allocated to the sale) or the lot is closed. `details.problems` lists the reasons.
+  - 409 `day_closed`: today's business day is already closed. No correction draft is left behind.
+  - 422 `validation_failed` with `details.fields.target_id`: the record type cannot be corrected. This includes an undo itself, party creation, lot carry/close and day close.

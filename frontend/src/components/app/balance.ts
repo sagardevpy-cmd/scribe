@@ -22,3 +22,24 @@ export function formatBalanceForKey(key: string, paise: string): string {
   const { amount, direction } = directionalPaise(paise, negativeDirection(key));
   return direction ? `${amount} (${direction})` : amount;
 }
+
+export type LenaDena = { amount: string; direction: "lena" | "dena" | "settled" };
+
+/** Net position with a party, from our side: positive means they owe us (lena hai). Never a minus sign. */
+export function lenaDena(toUsPaise: string | null | undefined): LenaDena {
+  const sign = paiseSign(toUsPaise);
+  if (sign === 0 || !toUsPaise) return { amount: formatPaise("0"), direction: "settled" };
+  return { amount: formatPaise(absPaise(toUsPaise)), direction: sign > 0 ? "lena" : "dena" };
+}
+
+export const LENA_DENA_LABELS: Record<LenaDena["direction"], { hi: string; en: string }> = {
+  lena: { hi: "लेना है", en: "to receive" },
+  dena: { hi: "देना है", en: "to pay" },
+  settled: { hi: "बराबर", en: "settled" },
+};
+
+/** buyer receivable + farmer advance - farmer payable - credit held, as a paise string. */
+export function netToUs(b: { buyer_receivable_paise?: string; farmer_advance_paise?: string; farmer_payable_paise?: string; party_credit_paise?: string }): string {
+  const n = (v: string | undefined) => (v && /^-?\d+$/.test(v) ? BigInt(v) : 0n);
+  return (n(b.buyer_receivable_paise) + n(b.farmer_advance_paise) - n(b.farmer_payable_paise) - n(b.party_credit_paise)).toString();
+}

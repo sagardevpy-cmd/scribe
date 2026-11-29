@@ -1,15 +1,11 @@
-import { useState, type FormEvent } from "react";
 import { MODE_LABELS, type PaymentMode } from "../../api/money";
 import type { Draft, Party } from "../../api/types";
 import { PartyIdentity } from "../../components/draft/PreviewParts";
-import { Amount, Button, Card, ChoiceGroup, TextField } from "../../components/ui";
-import { formatQuantity, isUnit, validateQuantity, validateRate } from "../../lib/decimal";
-import { fieldLabel } from "../../lib/format";
-import { formatPaise, paiseToRupeeInput, rupeesToPaise } from "../../lib/money";
+import { Button, Card } from "../../components/ui";
+import { formatQuantity } from "../../lib/decimal";
+import { formatPaise } from "../../lib/money";
 import { str } from "../../lib/payload";
-import { useWorkspace } from "../../state/workspace";
-import { PartyPicker } from "./pickers";
-import { BeforeAfter, FeeList, LotLine, PaiseRows, PartyBlock } from "./previewKit";
+import { BeforeAfter, FeeList, LotLine, PaiseRows, PartyBlock, SafeAmount } from "./previewKit";
 import { arr, obj, paise, pv } from "./previewData";
 
 export interface ExtensionProps {
@@ -138,146 +134,21 @@ export function SaleDraftCard({ draft, busy, disabled, onPatch }: ExtensionProps
             <BeforeAfter
               label="Buyer due"
               testId="sale-buyer-due"
-              before={<Amount paise={paise(p["buyer_due_before_paise"])} />}
-              after={<Amount paise={paise(p["buyer_due_after_paise"])} />}
+              before={<SafeAmount k="buyer_due_before_paise" value={paise(p["buyer_due_before_paise"])} />}
+              after={<SafeAmount k="buyer_due_after_paise" value={paise(p["buyer_due_after_paise"])} />}
             />
           ) : null}
           {paise(p["farmer_payable_before_paise"]) || paise(p["farmer_payable_after_paise"]) ? (
             <BeforeAfter
               label="Owed to farmer"
               testId="sale-farmer-payable"
-              before={<Amount paise={paise(p["farmer_payable_before_paise"])} />}
-              after={<Amount paise={paise(p["farmer_payable_after_paise"])} />}
+              before={<SafeAmount k="farmer_payable_before_paise" value={paise(p["farmer_payable_before_paise"])} />}
+              after={<SafeAmount k="farmer_payable_after_paise" value={paise(p["farmer_payable_after_paise"])} />}
             />
           ) : null}
         </div>
       </Card>
 
-      {open ? <SaleEditor draft={draft} busy={busy} disabled={disabled} onPatch={onPatch} /> : null}
     </>
-  );
-}
-
-const SALE_FIELDS = ["quantity", "rate_rupees", "payment_mode", "amount_received_paise", "buyer_id", "lot_id"];
-
-function SaleEditor({ draft, busy, disabled, onPatch }: ExtensionProps) {
-  const ws = useWorkspace();
-  const missing = (draft.preview.missing_fields ?? []).filter((f) => SALE_FIELDS.includes(f));
-  const [openEditor, setOpenEditor] = useState(missing.length > 0);
-  const unit = str(pv(draft, "unit")) ?? str(obj(draft.preview["lot"])?.["unit"]);
-  const initial = {
-    quantity: str(draft.payload["quantity"]) ?? "",
-    rate: str(draft.payload["rate_rupees"]) ?? "",
-    mode: (str(draft.payload["payment_mode"]) ?? "") as PaymentMode | "",
-    received: paise(draft.payload["amount_received_paise"]) ? paiseToRupeeInput(paise(draft.payload["amount_received_paise"])!) : "",
-  };
-  const [quantity, setQuantity] = useState(initial.quantity);
-  const [rate, setRate] = useState(initial.rate);
-  const [mode, setMode] = useState<PaymentMode | "">(initial.mode);
-  const [received, setReceived] = useState(initial.received);
-  const [buyer, setBuyer] = useState<Party | null>(null);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const needsBuyer = missing.includes("buyer_id");
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    const changes: Record<string, unknown> = {};
-    const errs: Record<string, string> = {};
-    if (quantity !== initial.quantity || missing.includes("quantity")) {
-      const q = unit && isUnit(unit) ? validateQuantity(quantity, unit) : quantity.trim() ? { ok: true as const, value: quantity.trim() } : { ok: false as const, error: "Enter the quantity." };
-      if (!q.ok) errs["quantity"] = q.error;
-      else changes["quantity"] = q.value;
-    }
-    if (rate !== initial.rate || missing.includes("rate_rupees")) {
-      const r = validateRate(rate);
-      if (!r.ok) errs["rate_rupees"] = r.error;
-      else changes["rate_rupees"] = r.value;
-    }
-    if (mode !== initial.mode || missing.includes("payment_mode")) {
-      if (!mode) errs["payment_mode"] = "Choose how the buyer pays.";
-      else changes["payment_mode"] = mode;
-    }
-    if (mode && mode !== "credit" && received !== initial.received) {
-      if (received.trim()) {
-        const r = rupeesToPaise(received);
-        if (!r.ok) errs["amount_received_paise"] = r.error;
-        else changes["amount_received_paise"] = r.paise;
-      } else changes["amount_received_paise"] = null;
-    }
-    if (buyer) changes["buyer_id"] = buyer.id;
-    else if (needsBuyer) errs["buyer_id"] = "Choose the buyer.";
-    setErrors(errs);
-    if (Object.keys(errs).length) return;
-    if (Object.keys(changes).length === 0) {
-      setErrors({ form: "Nothing was changed." });
-      return;
-    }
-    onPatch(changes);
-  }
-
-  return (
-    <Card labelledBy="sale-edit-title" className={missing.length ? "border-2 border-amber-500" : ""}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="sale-edit-title" className="text-lg font-bold">
-          {missing.length ? "A few details are missing" : "Change a detail"}
-        </h2>
-        {!missing.length ? (
-          <Button variant="ghost" onClick={() => setOpenEditor((v) => !v)} aria-expanded={openEditor} aria-controls="sale-edit-form">
-            {openEditor ? "Hide" : "Edit"}
-          </Button>
-        ) : null}
-      </div>
-      {missing.length ? (
-        <ul className="mt-1 list-disc pl-5" data-testid="missing-fields">
-          {missing.map((f) => (
-            <li key={f}>{fieldLabel(f) === f.replace(/_/g, " ") ? f.replace(/_id$/, "").replace(/_/g, " ") : fieldLabel(f)}</li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-sm text-stone-700">Changing a detail makes a new version. The old preview can no longer be confirmed.</p>
-      )}
-      {openEditor ? (
-        <form id="sale-edit-form" onSubmit={submit} noValidate className="mt-3 flex flex-col gap-3">
-          <TextField id="edit-quantity" label="Quantity" inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} error={errors["quantity"]} />
-          <TextField id="edit-rate" label="Rate" prefix="₹" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} error={errors["rate_rupees"]} />
-          <ChoiceGroup<PaymentMode>
-            id="edit-mode"
-            legend="Payment"
-            name="edit_payment_mode"
-            value={mode}
-            onChange={setMode}
-            columns={2}
-            error={errors["payment_mode"]}
-            options={(["credit", "cash", "upi", "bank"] as const).map((m) => ({ value: m, label: MODE_LABELS[m] }))}
-          />
-          {mode && mode !== "credit" ? (
-            <TextField
-              id="edit-received"
-              label="Amount received now"
-              optional
-              prefix="₹"
-              inputMode="decimal"
-              hint="Leave blank if paid in full."
-              value={received}
-              onChange={(e) => setReceived(e.target.value)}
-              error={errors["amount_received_paise"]}
-            />
-          ) : null}
-          <PartyPicker
-            id="edit-buyer"
-            label={needsBuyer ? "Buyer" : "Change buyer (optional)"}
-            role="buyer"
-            workspaceId={ws.workspaceId}
-            value={buyer}
-            onChange={setBuyer}
-            error={errors["buyer_id"]}
-          />
-          {errors["form"] ? <p className="text-sm font-semibold text-red-800">{errors["form"]}</p> : null}
-          <Button type="submit" variant="secondary" loading={busy} loadingText="Updating…" disabled={disabled}>
-            Update preview
-          </Button>
-        </form>
-      ) : null}
-    </Card>
   );
 }

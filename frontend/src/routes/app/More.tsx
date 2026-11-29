@@ -25,7 +25,6 @@ export function More() {
     <>
       <PageTitle>More</PageTitle>
       <ul className="flex flex-col gap-2">
-        {ws.can("record_payments") ? <MenuLink to={ws.path("money")} title="Money" description="Collections, payouts, advances and labour payments" /> : null}
         <MenuLink to={ws.path("statements")} title="Statements" description="Lot patti, farmer daily patti and buyer statements" />
         {ws.can("view_reports") ? <MenuLink to={ws.path("reports")} title="Reports" description="Day summary, dues, payables, stock, cash and CSV export" /> : null}
         {ws.can("manage_staff") ? <MenuLink to={ws.path("team")} title="Team" description="Invite munims and see who has access" /> : null}

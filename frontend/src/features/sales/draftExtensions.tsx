@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api, queryKeys } from "../../api/endpoints";
 import type { Draft, Receipt } from "../../api/types";
-import { Amount, Card, KeyValues, LinkButton } from "../../components/ui";
+import { Card, KeyValues, LinkButton } from "../../components/ui";
 import { formatQuantity } from "../../lib/decimal";
 import { str } from "../../lib/payload";
 import { useLot } from "../../state/queries";
@@ -12,6 +12,7 @@ import { DeliveryDraftCard } from "../statements/DeliveryDraftCard";
 import { SaleDraftCard, type ExtensionProps } from "./SaleDraftCard";
 import { hasDraftExtension } from "./draftKinds";
 import { obj, paise } from "./previewData";
+import { SafeAmount } from "./previewKit";
 
 const CARDS: Record<string, (props: ExtensionProps) => React.JSX.Element> = {
   sale: SaleDraftCard,
@@ -51,9 +52,6 @@ export function ReceiptExtras({ draft, receipt }: { draft: Draft; receipt: Recei
           <>
             <LinkButton to={ws.path("assistant")} variant="secondary">
               Speak another sale
-            </LinkButton>
-            <LinkButton to={ws.path(lotId ? `sales/new?lot=${encodeURIComponent(lotId)}` : "sales/new")} variant="secondary">
-              Another sale
             </LinkButton>
           </>
         ) : null}
@@ -100,9 +98,9 @@ function BuyerDueNow({ buyerId }: { buyerId: string }) {
   return (
     <KeyValues
       items={[
-        { label: "Buyer due", value: <span data-testid="receipt-buyer-due"><Amount paise={b.data.balances.buyer_receivable_paise} /></span> },
+        { label: "Buyer due", value: <span data-testid="receipt-buyer-due"><SafeAmount k="buyer_receivable_paise" value={b.data.balances.buyer_receivable_paise} /></span> },
         ...(paise(b.data.balances.party_credit_paise) && b.data.balances.party_credit_paise !== "0"
-          ? [{ label: "Credit held for this buyer", value: <Amount paise={b.data.balances.party_credit_paise} /> }]
+          ? [{ label: "Credit held for this buyer", value: <SafeAmount k="party_credit_paise" value={b.data.balances.party_credit_paise} /> }]
           : []),
       ]}
     />

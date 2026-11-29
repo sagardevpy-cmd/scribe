@@ -1,9 +1,17 @@
 import type { ReactNode } from "react";
 import { PartyIdentity } from "../../components/draft/PreviewParts";
+import { LenaDenaAmount } from "../../components/app/LenaDenaAmount";
 import { Amount, KeyValues, RefBadge } from "../../components/ui";
+import { paiseSign } from "../../lib/money";
 import { formatQuantity } from "../../lib/decimal";
 import { str } from "../../lib/payload";
-import { obj, paise, type Rec } from "./previewData";
+import { obj, paise, toUsForKey, type Rec } from "./previewData";
+
+/** Never renders a minus: a negative balance shows as its amount plus लेना है / देना है for that key. */
+export function SafeAmount({ k, value, size = "md" }: { k: string; value: string | null | undefined; size?: "sm" | "md" | "lg" | "xl" }) {
+  if (value && paiseSign(value) < 0) return <LenaDenaAmount toUsPaise={toUsForKey(k, value)} size={size === "xl" ? "lg" : size} />;
+  return <Amount paise={value} size={size} />;
+}
 
 export interface PaiseRow {
   key: string;
@@ -18,7 +26,7 @@ export function PaiseRows({ source, rows, testPrefix }: { source: Rec; rows: Pai
       label: r.label,
       value: (
         <span data-testid={testPrefix ? `${testPrefix}-${r.key}` : undefined}>
-          <Amount paise={paise(source[r.key])} size={r.emphasis ? "lg" : "md"} />
+          <SafeAmount k={r.key} value={paise(source[r.key])} size={r.emphasis ? "lg" : "md"} />
         </span>
       ),
     }));

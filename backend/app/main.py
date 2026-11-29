@@ -14,7 +14,7 @@ from app.db import create_engine
 from app.errors import envelope, install_error_handlers
 from app.migrate import head_revision
 from app.passwords import Argon2Passwords
-from app.routes import auth, business, money, platform, workspaces
+from app.routes import activity, auth, business, money, platform, undo, workspaces
 from app.routes import conversations as s2_conversations
 from app.routes import dayclose as s4_dayclose
 from app.routes import documents as s3_documents
@@ -94,7 +94,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(module.router)
     for module in (s2_messages, s2_conversations):
         app.include_router(module.router)
-    for module in (s3_documents, s3_reports):
+    for module in (s3_documents, s3_reports, activity, undo):
         app.include_router(module.router)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)

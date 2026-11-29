@@ -66,7 +66,7 @@ test.describe("email + password sign-up, onboarding and log-in (real backend)", 
     await page.waitForURL(/\/onboarding$/);
     const business = `E2E Traders ${uniqueSuffix()}`;
     await onboard(page, business);
-    await page.waitForURL(/\/w\/[^/]+$/);
+    await page.waitForURL(/\/w\/[^/]+\/assistant$/);
     await expect(page.getByTestId("business-name")).toHaveText(business);
     await expect(page.getByTestId("sample-banner")).toHaveCount(0);
     const ws = /\/w\/([^/]+)/.exec(new URL(page.url()).pathname)![1]!;
@@ -111,7 +111,7 @@ test.describe("email + password sign-up, onboarding and log-in (real backend)", 
     await fillSignup(page, email, E2E_PASSWORD);
     await page.waitForURL(/\/onboarding$/);
     await onboard(page, `E2E Pw ${uniqueSuffix()}`);
-    await page.waitForURL(/\/w\/[^/]+$/);
+    await page.waitForURL(/\/w\/[^/]+\/assistant$/);
     const ws = /\/w\/([^/]+)/.exec(new URL(page.url()).pathname)![1]!;
 
     await page.goto(`/w/${ws}/settings`);
@@ -147,7 +147,7 @@ test.describe("email + password sign-up, onboarding and log-in (real backend)", 
     await fillSignup(page, uniqueEmail(), E2E_PASSWORD);
     await page.waitForURL(/\/onboarding$/);
     await onboard(page, `E2E NoWA ${uniqueSuffix()}`);
-    await page.waitForURL(/\/w\/[^/]+$/);
+    await page.waitForURL(/\/w\/[^/]+\/assistant$/);
     const ws = /\/w\/([^/]+)/.exec(new URL(page.url()).pathname)![1]!;
 
     await page.goto(`/w/${ws}/more`);

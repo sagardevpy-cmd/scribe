@@ -1,16 +1,21 @@
-# Supplied architecture diagram sources
+# Architecture diagram sources
 
-Source: TradeScribe-C4-and-Architecture-Diagrams.md, version 1.3, 29 November 2026 (retained source-file version 1). These are the eleven editable diagrams corresponding to the visual appendix omitted by PDF text extraction.
+Source: TradeScribe-C4-and-Architecture-Diagrams.md, version 1.3, 29 November 2026. This file is version 1.4 "as built" (30 November 2026): the eleven diagrams are updated to match the implemented system. ../plan/api-data-contracts.md and ../plan/slice-1-contract.md remain the normative contracts.
 
-The unmodified source below may say hosting remains open: ../plan/DECISIONS.md and ../plan/environment-deployment.md select Cloudflare Containers, Neon and private R2. Generic direct-API intake diagrams describe the local/API path; hosted Meta ingress must use the specified durable edge handoff. The shared sequence's queued confirmation and the web sequence's direct confirmation are adapter alternatives: web returns saved only after commit; webhook success means durable intake, followed by the same posting controller asynchronously. ../plan/api-data-contracts.md is the normative clarified contract.
+## Changes from 1.3
+
+- Hosting: one Render free web service (Docker) with the durable worker running in the same process, Neon PostgreSQL, and artifacts stored in Postgres (`ARTIFACT_BACKEND=postgres`). Local Compose still runs separate app, worker and db containers (D31, D35). The Cloudflare Containers/R2 proposal was not adopted.
+- Web login uses email and password. Phone SMS OTP is switched off (D38).
+- WhatsApp is switched off until a WhatsApp Business Account exists. The code is kept and its routes return 404 (D39).
+- The product is voice-only after login. Screens are read-only, with a Speak action. A typed box in the assistant is used only when the mic is unavailable, and it goes through the same pipeline (D40).
+- Complete voice entries are recorded automatically through the confirm controller. Incomplete or ambiguous notes get a question instead. Undo and voice corrections post reversing amendments. A party merge still needs one tap (D41).
+- An agentic assistant runs on each turn: business snapshot, Gemini via ADK, then serialised tools that each record and return their result. A server-side grounding check validates the reply, and all arithmetic goes through tools (D42).
 
 ---
 
 # TradeScribe - C4 and Architecture Diagrams
 
-Version 1.3 | Python + Google ADK | 29 November 2026
-
-Eleven self-contained Mermaid diagrams. The complete web app and optional WhatsApp channel share business services, records, permissions and workflow revisions. Web login uses phone OTP. Hosting remains open between the documented candidates.
+Version 1.4 (as built) | Python + Google ADK | 30 November 2026
 
 ## C4 Level 1: System context
 
@@ -18,85 +23,96 @@ Eleven self-contained Mermaid diagrams. The complete web app and optional WhatsA
 flowchart TB
   owner["Owner / agent - Runs own commission business"]
   munim["Invited munim - Records authorised business work"]
-  broker["Independent broker - Full settlement or fees only"]
-  app["TradeScribe - Shared voice bookkeeping engine"]
-  sms["SMS OTP - Independent web sign-in"]
-  farmer["Farmer recipient - Optional statement; no app account"]
-  meta["Meta Cloud API - Individual WhatsApp conversations"]
-  sarvam["Sarvam AI - Saaras STT / optional Bulbul TTS"]
-  gemini["Gemini - Typed interpretation proposals"]
-  owner -->|"Web or WhatsApp"| app
-  munim -->|"Web or WhatsApp"| app
-  broker -->|"Web or WhatsApp"| app
-  app -->|"Login verification"| sms
-  app -->|"Optional messages"| meta
-  app -->|"Audio / text"| sarvam
-  app -->|"Scoped context"| gemini
-  app -->|"Via Meta, on request"| farmer
+  app["TradeScribe web app - Voice-only bookkeeping, read-only views"]
+  auth["Email + password - Built-in sign-in; SMS OTP off (D38)"]
+  farmer["Farmer - Receives patti; no app account"]
+  meta["Meta WhatsApp - Optional channel; disabled (D39)"]
+  sarvam["Sarvam AI - Saaras speech-to-text"]
+  gemini["Gemini via Google ADK - Agent reasoning and tool calls"]
+  neon["Neon PostgreSQL - Ledger, jobs, artifacts, ADK sessions"]
+  render["Render - Hosts the single web service"]
+  owner -->|"Browser: speak, view"| app
+  munim -->|"Browser: speak, view"| app
+  app -->|"Sign-in"| auth
+  app -->|"Audio"| sarvam
+  app -->|"Snapshot + tools"| gemini
+  app -->|"Durable state"| neon
+  render -->|"Runs"| app
+  app -.->|"Disabled"| meta
+  app -->|"Printed / shared patti"| farmer
 ```
 
 ## C4 Level 2: Containers
 
 ```mermaid
 flowchart TB
-  web["Web app - Voice, trading, records and setup"]
-  meta["Meta Cloud API - Shared service number"]
-  api["Python API / FastAPI - Auth, scope, webhook and commands"]
-  worker["Python ADK worker - Runner, drafts, documents, outbox"]
-  db["PostgreSQL - Domain, journal, jobs and audit"]
-  store["Private artifacts - Original audio and PDF versions"]
-  sms["SMS OTP - Website phone verification"]
-  stt["Sarvam - STT and optional read-out"]
-  llm["Gemini - Structured action proposals"]
-  web -->|"Audio / text / controls"| api
-  api -->|"Verify login"| sms
-  meta -->|"Signed events"| api
-  api -->|"Durable jobs"| worker
-  api -->|"Scoped reads / writes"| db
-  worker -->|"Atomic domain operations"| db
-  worker -->|"Evidence / documents"| store
+  browser["React SPA - Assistant (mic / typed fallback) and read-only views"]
+  subgraph render["Render web service (one Docker image)"]
+    api["FastAPI - /api, auth, scope, SPA static files"]
+    worker["In-process worker - Durable jobs + outbox (RUN_WORKER_IN_PROCESS)"]
+  end
+  db["Neon PostgreSQL - Domain, journal, jobs, audit, artifact_blob, adk schema"]
+  stt["Sarvam - Saaras STT"]
+  llm["Gemini via Google ADK - Agent turn"]
+  browser -->|"HTTPS, cookie session + CSRF"| api
+  api -->|"Persist message + job"| db
+  worker -->|"Claim job (SKIP LOCKED)"| db
   worker -->|"Audio"| stt
-  worker -->|"Schema / context"| llm
-  worker -->|"Outbox dispatch"| meta
+  worker -->|"Snapshot, tool results"| llm
+  worker -->|"Atomic domain operations under RLS"| db
 ```
+
+Local development runs the same image as separate Compose services: `migrate`, `app`, `worker` and `db` (PostgreSQL), plus a private artifact volume.
 
 ## C4 Level 3: Components
 
 ```mermaid
 flowchart TB
-  ingress["Channel ingress - Web auth / signed webhooks"]
-  identity["Identity / scope - Sender, membership, capabilities"]
-  agent["Shared ADK coordinator - Gemini and cross-channel context"]
-  draft["Draft / validation - Resolve, calculate and preview"]
-  post["Posting service - Recheck, lock, journal, allocate"]
-  query["Reports / queries - Deterministic scoped aggregates"]
-  evidence["Evidence / audit - Sources, revisions and actor links"]
-  docs["Document service - Canonical versioned statements"]
-  outbox["Notifications / outbox - Web inbox and channel delivery"]
-  ingress -->|"Route"| identity
-  identity -->|"Allowed scope"| agent
-  agent -->|"Propose"| draft
-  draft -->|"Explicit confirmation"| post
-  post -->|"Posted state"| query
-  draft -->|"Source chain"| evidence
-  post -->|"Snapshot job"| docs
-  docs -->|"Document"| outbox
-  post -->|"Saved receipt"| outbox
+  ingest["Ingest - Upload / typed text to message + durable job"]
+  stt["Transcribe - Sarvam Saaras"]
+  ctx["Context snapshot - Settings, parties + balances, open lots, today, recent records"]
+  agent["Agent turn - ADK / Gemini plans steps"]
+  tools["Serialised tools - Resolve ids, validate, one at a time"]
+  draft["Draft service - Revision + preview hash"]
+  auto["Auto-record - Confirm controller, rechecks in one transaction"]
+  answers["Answer tools + calculator - Payable, dues, lot, day, commission, cash"]
+  ground["Grounding check - Amounts and record claims vs tool results"]
+  reply["Reply - In user's language; safety-net templates"]
+  activity["Activity feed - Recorded entries"]
+  undo["Undo - Reversing amendment"]
+  docs["Documents / patti - Versioned PDFs"]
+  dayclose["Day close - Snapshot and lock"]
+  ledger["Accounting / journal - Balanced, immutable postings"]
+  ingest --> stt --> agent
+  ctx --> agent
+  agent -->|"Tool call"| tools
+  tools -->|"Record"| draft
+  draft -->|"Complete"| auto
+  auto -->|"Post"| ledger
+  tools -->|"Question"| answers
+  answers -->|"Reads"| ledger
+  tools -->|"Result"| agent
+  agent -->|"Draft reply"| ground
+  ground --> reply
+  ledger --> activity
+  undo -->|"Reverse via confirm controller"| ledger
+  ledger --> docs
+  ledger --> dayclose
 ```
 
 ## Identity and business scope
 
 ```mermaid
 flowchart TB
-  user["app_user - id, name, language, status"]
+  user["app_user - id, email, password hash, language"]
   member["membership - workspace_id, user_id, preset"]
   workspace["workspace - id, business, timezone, settings"]
-  channel["Verified identities - Phone OTP; optional WhatsApp"]
-  session["ADK session store - Shared channel context; actor scope"]
+  invite["staff invite - Bound to invited email"]
+  session["ADK session (adk schema) - user_id = workspace:actor, session = conversation"]
   party["party / alias - workspace, party ID, name, locality"]
   user -->|"1 to many"| member
   workspace -->|"1 to many"| member
-  user -->|"1 to many"| channel
+  invite -->|"Accept creates"| member
   workspace -->|"1 to many"| party
   session -->|"Scoped to membership"| member
 ```
@@ -112,6 +128,7 @@ flowchart TB
   payment["payment / allocation - direction, party, amount, target"]
   journal["journal / lines - Balanced debit and credit entries"]
   document["document / settlement - source hash, serial, revision"]
+  amend["amendment - Reverses or replaces; original kept"]
   sale -->|"References"| lot
   lot -->|"Farmer"| party
   sale -->|"Buyer"| party
@@ -119,143 +136,160 @@ flowchart TB
   payment -->|"Posted by"| event
   event -->|"Balances"| journal
   document -->|"References sources"| event
+  amend -->|"Targets"| event
 ```
 
 ## Draft and confirmation states
 
 ```mermaid
 flowchart TB
-  fields["Collecting fields - Missing or ambiguous information"]
-  preview["Awaiting confirmation - Specific draft revision and hash"]
-  confirmed["Commit checks - Current permission, stock and day"]
-  cancel["Cancelled - No financial effect"]
-  revision["New revision - Field patch or changed conditions"]
-  posted["Committed - Event, journal, audit and outbox"]
-  expired["Expired preview - Content retained; revalidate"]
-  fields -->|"Complete"| preview
-  preview -->|"Confirm intended revision"| confirmed
-  confirmed -->|"Checks pass"| posted
-  preview -->|"Cancel"| cancel
-  preview -->|"Change"| revision
-  confirmed -->|"Stale result"| revision
-  revision -->|"Fresh preview"| preview
-  preview -->|"Timeout"| expired
+  fields["Open draft - Missing or ambiguous fields"]
+  question["Follow-up question - Asked by voice reply"]
+  complete["Complete draft - Revision + preview hash"]
+  auto["Auto-confirm - Confirm controller, idempotency key"]
+  checks["Commit checks - Membership, stock, day state, outcome"]
+  posted["Committed - Event, journal, audit, activity"]
+  merge["Party merge - Awaiting explicit tap"]
+  reverse["Undo / correction - Reversing amendment"]
+  stale["Stale outcome - Fresh preview"]
+  fields -->|"Ask"| question
+  question -->|"Answered"| complete
+  fields -->|"Filled"| complete
+  complete -->|"Not a merge"| auto
+  complete -->|"Merge"| merge
+  merge -->|"Confirm tap"| checks
+  auto --> checks
+  checks -->|"Pass"| posted
+  checks -->|"Changed"| stale
+  stale --> complete
+  posted -->|"Undo or voice fix"| reverse
+  reverse -->|"Original kept"| posted
 ```
 
-## Shared voice sale sequence
+## Agentic voice sequence (multi-step note)
+
+Example note: "Farhan is a new buyer; he bought 10 crates from Ramesh's lot at 400. Settle the lot, make the patti, and tell me what Ramesh is owed."
 
 ```mermaid
 sequenceDiagram
-  participant P0 as User
-  participant P1 as Web / WhatsApp
-  participant P2 as API
-  participant P3 as Worker
-  participant P4 as Ledger
-  P0->>P1: Voice note
-  P1->>P2: Verified channel input
-  P2->>P4: Persist message and job
-  P2->>P1: Acknowledge receipt
-  P3->>P4: Claim job; resolve scope
-  P3->>P3: Sarvam STT + Gemini proposal
-  P3->>P4: Save draft and outbox
-  P3->>P1: Send confirmation preview
-  P0->>P1: Confirm referenced revision
-  P1->>P2: Verified confirmation
-  P2->>P4: Persist confirmation job
-  P3->>P4: Recheck and commit atomically
-  P3->>P1: Send saved receipt
+  participant U as User
+  participant W as Web app
+  participant A as API
+  participant K as Worker / agent
+  participant T as Tools
+  participant L as Ledger
+  U->>W: Voice note
+  W->>A: Upload (or typed fallback)
+  A->>L: Persist message + job
+  A->>W: 202 received
+  K->>L: Claim job, build snapshot
+  K->>K: Sarvam STT, Gemini plans
+  K->>T: propose_party (Farhan, buyer)
+  T->>L: Auto-record party
+  T->>K: Recorded result
+  K->>T: propose_sale
+  T->>L: Auto-record sale
+  T->>K: Recorded result
+  K->>T: propose_settlement
+  T->>L: Auto-record settlement
+  T->>K: Recorded result
+  K->>T: issue_statement (patti)
+  T->>L: Create document version
+  T->>K: Document result
+  K->>T: answer_farmer_payable
+  T->>L: Read balances
+  T->>K: Exact amount
+  K->>K: Write reply, grounding check
+  K->>L: Save reply + records
+  W->>A: Poll conversation
+  A->>W: Reply + recorded table
 ```
 
-## Authorised amendment sequence
+## Authorised amendment / undo sequence
 
 ```mermaid
 sequenceDiagram
-  participant P0 as Trusted munim
-  participant P1 as Web / WhatsApp
-  participant P2 as Worker
-  participant P3 as Ledger
-  participant P4 as Documents
-  P0->>P1: Request specific correction
-  P1->>P2: Verified source and membership
-  P2->>P3: Check special permission and target
-  P2->>P1: Preview full financial impact
-  P0->>P1: Confirm amendment revision
-  P1->>P2: Process confirmation
-  P2->>P3: Lock; append adjustment and audit
-  P2->>P4: Create revised source snapshot
-  P4->>P3: Link previous document version
-  P2->>P1: Return revised patti; notify owner
+  participant U as Owner / trusted munim
+  participant W as Web app
+  participant K as Worker / agent
+  participant L as Ledger
+  participant D as Documents
+  alt Undo action
+    U->>W: Tap Undo on a recorded entry
+    W->>L: POST receipts/{draft_id}/undo
+  else Voice correction
+    U->>W: "Rate was 380, not 400"
+    W->>K: Note through same pipeline
+    K->>L: propose_correction (resolve target)
+  end
+  L->>L: Check permission, lock, recheck
+  L->>L: Append reversing / replacing amendment
+  L->>D: Revised source snapshot if affected
+  D->>L: Link previous document version
+  L->>W: New receipt, original kept in history
 ```
 
-## Proposed Cloudflare deployment
+## Deployment (as built: Render + Neon)
 
 ```mermaid
 flowchart TB
-  meta["Meta Cloud API - Signed incoming events"]
-  edge["Edge Worker / router - Verify, capture and route"]
-  queue["Durable queue - Retryable job references"]
-  browser["Web app user - Microphone and all workflows"]
-  runtime["Python container - FastAPI + Google ADK Runner"]
-  providers["Sarvam / Gemini - STT, interpretation, optional TTS"]
-  postgres["Managed PostgreSQL - Ledger, jobs, ADK sessions"]
-  r2["Private R2 artifacts - Raw events, audio and PDFs"]
-  meta -->|"Webhook"| edge
-  browser -->|"HTTPS"| edge
-  edge -->|"Enqueue"| queue
-  queue -->|"Run bounded job"| runtime
-  edge -->|"API routing"| runtime
-  runtime -->|"APIs"| providers
-  runtime -->|"Durable data"| postgres
-  runtime -->|"Artifacts"| r2
-  edge -->|"Capture source"| r2
+  browser["Browser - SPA, mic, read-only views"]
+  subgraph render["Render free web service (Docker, region ohio)"]
+    start["Start - Advisory-locked migrate"]
+    api["uvicorn FastAPI - API + SPA on $PORT"]
+    worker["In-process durable worker - Jobs resume after spin-down"]
+  end
+  neon["Neon PostgreSQL (us-east-2) - scribe_app runtime role, RLS"]
+  blobs["artifact_blob table - Audio + PDFs, 16 MB max, RLS"]
+  providers["Sarvam STT / Gemini - Server-side keys"]
+  browser -->|"HTTPS"| api
+  start --> api
+  api --> neon
+  worker --> neon
+  worker -->|"Artifacts"| blobs
+  blobs --- neon
+  worker -->|"APIs"| providers
 ```
+
+An earlier proposal (Cloudflare Worker + Containers + R2) was dropped because it needs a paid plan (D31, D35).
 
 ## Web microphone sequence
 
 ```mermaid
 sequenceDiagram
-  participant P0 as User
-  participant P1 as Web app
-  participant P2 as Python API
-  participant P3 as ADK worker
-  participant P4 as Records
-  P0->>P1: Record and stop audio
-  P1->>P2: Authenticated upload; stable ID
-  P2->>P4: Persist source, audio and job
-  P2->>P1: 202 received; job reference
-  P3->>P4: Claim scoped job
-  P3->>P3: Sarvam + Gemini / ADK
-  P3->>P4: Persist draft revision
-  P1->>P2: Poll scoped workflow
-  P2->>P1: Preview current revision
-  P0->>P1: Confirm draft revision
-  P1->>P2: Authenticated confirm + hash
-  P2->>P4: Lock; commit once; notify
-  P2->>P1: Saved receipt and balances
+  participant U as User
+  participant W as Web app
+  participant A as FastAPI
+  participant K as Worker / agent
+  participant L as Records
+  alt Mic available
+    U->>W: Record and stop audio
+    W->>A: Authenticated upload, stable ID
+  else Mic unavailable
+    U->>W: Type note in assistant
+    W->>A: Text message, stable ID
+  end
+  A->>L: Persist source, artifact and job
+  A->>W: 202 received, job reference
+  K->>L: Claim scoped job
+  K->>K: STT (audio only) + agent turn
+  K->>L: Auto-record complete drafts
+  W->>A: Poll conversation
+  A->>W: Reply, recorded table or question
 ```
 
-## Cross-channel continuation
+## Cross-channel continuation (WhatsApp disabled, D39)
 
 ```mermaid
 sequenceDiagram
-  participant P0 as Linked user
-  participant P1 as Web app
-  participant P2 as WhatsApp
-  participant P3 as Shared API
-  participant P4 as Records
-  P0->>P1: Speak sale
-  P1->>P3: Verified web input
-  P3->>P4: Create draft revision 1
-  P3->>P1: Preview revision 1
-  P0->>P2: Change rate on same draft
-  P2->>P3: Signed sender; linked user
-  P3->>P4: Patch to revision 2
-  P3->>P2: Preview revision 2
-  P1->>P3: Refresh shared workflow
-  P3->>P1: Current revision 2
-  P0->>P1: Confirm revision 2
-  P1->>P3: Confirm exact revision / hash
-  P3->>P4: One event, journal and receipt
-  P2->>P3: Replay old confirmation
-  P3->>P2: Stale; no additional posting
+  participant U as Linked user
+  participant W as Web app
+  participant P as WhatsApp (disabled)
+  participant A as Shared API
+  participant L as Records
+  U->>W: Speak sale
+  W->>A: Verified web input
+  A->>L: Auto-record, conversation history
+  Note over P,A: When re-enabled, WhatsApp notes join the same conversation and pipeline
+  P--xA: Webhook returns 404 while WHATSAPP_ENABLED=false
 ```

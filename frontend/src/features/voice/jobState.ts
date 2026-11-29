@@ -7,7 +7,7 @@ export type StepState = "done" | "active" | "todo" | "failed";
 export const FAILED = new Set(["failed", "rejected", "too_long"]);
 export const CLARIFY = new Set(["clarification"]);
 
-const STAGE_INDEX: Record<string, number> = { received: 1, media_ready: 1, transcribed: 2, interpreted: 2, drafted: 3, clarification: 3 };
+const STAGE_INDEX: Record<string, number> = { received: 1, media_ready: 1, transcribed: 2, interpreted: 2, drafted: 3, clarification: 3, answered: 3, recorded: 3 };
 
 export function timelineSteps(job: JobStatus | undefined, hasAudio: boolean): { label: string; state: StepState }[] {
   const state = job?.state ?? "received";
@@ -22,8 +22,14 @@ export function timelineSteps(job: JobStatus | undefined, hasAudio: boolean): { 
       : "Could not finish"
     : CLARIFY.has(state)
       ? "Needs your answer"
-      : state === "awaiting_confirmation"
-        ? "Draft ready to check"
+      : state === "answered" || job?.stage === "answered"
+        ? "Answered"
+        : (job?.recorded?.length ?? 0) > 0
+          ? "Recorded"
+        : state === "awaiting_confirmation"
+          ? (job?.drafts?.length ?? job?.draft_ids?.length ?? 0) > 1
+            ? "Drafts ready to check"
+            : "Draft ready to check"
         : "Draft";
   const steps = [
     { label: "Received", key: 0 },
@@ -46,7 +52,12 @@ export function useJob(jobId: string) {
   return useQuery({
     queryKey: ["workspace", ws.workspaceId, "job", jobId],
     queryFn: () => voiceApi.job(ws.workspaceId, jobId),
-    refetchInterval: (q) => (isTerminalJob(q.state.data?.state, q.state.data?.stage) ? false : 1500),
+    // Parked items are recorded in the background after their party (D41): keep polling a while until they land.
+    refetchInterval: (q) => {
+      const d = q.state.data;
+      if (!isTerminalJob(d?.state, d?.stage)) return 1500;
+      return (d?.parked?.length ?? 0) > 0 && q.state.dataUpdateCount < 60 ? 3000 : false;
+    },
     refetchOnWindowFocus: false,
   });
 }

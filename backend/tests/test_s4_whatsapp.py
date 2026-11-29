@@ -437,3 +437,47 @@ async def test_outbound_window_disabled_and_failure(wa_app: Any) -> None:
     out = await _queue(wa_app, "919800000022")
     bad = httpx.MockTransport(lambda r: httpx.Response(400, json={"error": {"code": 131026}}))
     assert await send_outbound(wa_app.state.engine, out, settings, bad) == "failed"
+
+
+async def test_followup_answered_and_per_draft_cards(wa_app: Any, wa_owner: ApiClient, monkeypatch: Any) -> None:
+    """Terminal 'answered' sends the server reply; drafted sends one card per still-open draft (synthetic status)."""
+    from app.channels import service
+    from app.voice import queries
+
+    await link(wa_owner, wa_app)
+    farmer = await wa_owner.create_party("Ramesh", ["farmer"], locality="Baldi")
+    open_draft = (await wa_owner.lot_draft(farmer["id"])).json()
+    done_draft = (await wa_owner.lot_draft(farmer["id"], quantity="5")).json()
+    assert (await wa_owner.confirm(done_draft)).status_code == 200
+    me = (await wa_owner.get("/api/auth/me", ws=False)).json()
+    statuses: list[dict] = []
+
+    async def fake_status(engine: Any, actor: Any, ws: Any, job_id: Any) -> dict:
+        return statuses[-1]
+
+    monkeypatch.setattr(queries, "job_status", fake_status)
+    payload = {
+        "user_id": me["user"]["id"],
+        "workspace_id": wa_owner.ws,
+        "wa_id": WA_OWNER,
+        "job_id": str(uuid.uuid4()),
+        "provider_message_id": "wamid.FU1",
+    }
+    statuses.append({"stage": "interpreted"})
+    with pytest.raises(service.FollowupPending):
+        await service.followup(wa_app.state.engine, payload)
+    statuses.append({"stage": "answered", "reply": "Ramesh (F-101) is owed ₹0.00.", "drafts": []})
+    assert await service.followup(wa_app.state.engine, payload) == "answered"
+    assert replies()[-1] == "Ramesh (F-101) is owed ₹0.00."
+    statuses.append(
+        {
+            "stage": "drafted",
+            "reply": "Draft ready (not saved yet).",
+            "drafts": [{"id": open_draft["id"]}, {"id": done_draft["id"]}],
+        }
+    )
+    payload["provider_message_id"] = "wamid.FU2"
+    assert await service.followup(wa_app.state.engine, payload) == "drafted"
+    cards = superuser_sql("SELECT logical_key FROM whatsapp_outbound WHERE logical_key LIKE 'preview:%%'")
+    assert cards == [(f"preview:{open_draft['id']}:1",)]
+    assert "Draft ready (not saved yet)." in replies()

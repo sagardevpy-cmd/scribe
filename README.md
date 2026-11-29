@@ -2,7 +2,7 @@
 
 **Live app:** https://tradescribe-4gw8.onrender.com (free hosting: the first visit after idle can take ~30–50 s to wake).
 
-TradeScribe is a mobile-first bookkeeping app for mandi commission agents, owners working with munims, and independent produce brokers. A verified user sets up a private business, records farmers and buyers, confirms lot arrivals and speaks sales in Hindi or Hinglish, which become editable drafts that only post to the ledger after explicit confirmation. Money is kept in integer paise, every business's data is isolated with PostgreSQL row-level security, and WhatsApp is an optional second channel over the same business services.
+TradeScribe is a mobile-first bookkeeping app for mandi commission agents, owners working with munims, and independent produce brokers. The product is voice-only: a verified user sets up a private business, then speaks every entry (parties, arrivals, sales, collections, payouts, pattis, day close, corrections) in Hindi or Hinglish to an assistant that records complete, unambiguous notes automatically, asks a follow-up question when a note is incomplete, and lets any record be undone or corrected by voice through a reversing amendment that keeps the original. Screens are read-only views with an activity feed. Money is kept in integer paise, every business's data is isolated with PostgreSQL row-level security, and WhatsApp is an optional second channel over the same business services.
 
 Owner: Team Dhwani.
 
@@ -19,7 +19,7 @@ Open http://localhost:8000.
 No `.env` file and no provider keys are needed. On first start compose builds the image, starts PostgreSQL, runs migrations once, then starts the app and the background worker.
 
 - **Sample workspace**: "Try the sample" opens a fresh fictional business (`Sample Mandi Traders (fictional)`), clearly labelled as sample data. Sample sessions can never see or reach real records.
-- **Real phone login**: needs an SMS provider. Without one, the login screen says SMS is not configured. There is no fixed or universal OTP.
+- **Sign-in**: email and password (D38). Phone OTP is off unless `PHONE_OTP_ENABLED=true` with an SMS provider configured.
 
 Check status:
 
@@ -42,8 +42,7 @@ docker compose up --build
 
 | Feature | Variables |
 |---|---|
-| Real SMS login (Twilio Verify) | `SMS_OTP_PROVIDER=twilio`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID`, plus `APP_SECRET`, `OTP_HMAC_SECRET` |
-| Local login without an SMS account | `SMS_OTP_PROVIDER=log` (development only). The code is printed to the app log as `DEV OTP`; read it with `scripts/dev-otp.sh` |
+| Optional phone OTP login (off by default) | `PHONE_OTP_ENABLED=true`, `SMS_OTP_PROVIDER=twilio`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID`, `OTP_HMAC_SECRET` |
 | Speech-to-text (slice 2) | `SARVAM_API_KEY`, `SARVAM_STT_MODEL` |
 | Interpretation model (slice 2) | `GEMINI_API_KEY`, `GEMINI_MODEL` |
 | WhatsApp channel (slice 4) | `WHATSAPP_*` |
@@ -53,8 +52,7 @@ See `.env.example` for the full, commented catalogue. Unconfigured providers sho
 Example, local login with a logged code:
 
 ```bash
-SMS_OTP_PROVIDER=log docker compose up --build
-scripts/dev-otp.sh            # prints the latest code for the default "scribe" project
+docker compose up --build     # then sign up with any email and password
 ```
 
 ## Development
@@ -78,7 +76,7 @@ PostgreSQL is not published to the host. The app container listens on `0.0.0.0:8
 | Backend (ruff + pytest on real PostgreSQL) | `scripts/test-backend.sh` |
 | Disposable test database only | `scripts/test-db.sh up` / `scripts/test-db.sh url` / `scripts/test-db.sh down` |
 | Frontend (typecheck, lint, unit, build) | `scripts/test-frontend.sh` |
-| Browser E2E against a running stack | `SMS_OTP_PROVIDER=log docker compose up --build -d` then `scripts/e2e.sh` |
+| Browser E2E against a running stack | `docker compose up --build -d` then `scripts/e2e.sh` |
 | Browser E2E on a disposable stack | `E2E_STACK=1 scripts/e2e.sh` |
 | Fresh-start check (no .env, S1-01) | `scripts/verify-fresh-start.sh` |
 
@@ -121,13 +119,14 @@ typecheck/lint/test/build, a fresh-start check and a secret scan.
 
 ## Architecture
 
-- **One image, three roles.** The same image runs `app` (FastAPI on port 8000 serving `/api/**`, `/webhooks/**` and the built React SPA), `worker` (`python -m app.worker`: durable jobs and outbox, `FOR UPDATE SKIP LOCKED`, heartbeat) and `migrate` (`python -m app.migrate`: advisory-locked Alembic upgrade and role grants, run once before app and worker start).
-- **PostgreSQL 16** with two roles: `scribe_owner` owns the schema and runs migrations; `scribe_app` is the runtime role, non-superuser and without BYPASSRLS. Every business table is scoped by `workspace_id` with forced row-level security and transaction-local scope.
-- **Confirm-before-post.** Every financial or stock change is a draft with a revision, preview hash and 30-minute validity; confirmation re-checks everything in one transaction and is idempotent.
-- **Artifacts** live on a private shared volume (`/data/artifacts`) locally; hosted storage is private R2.
-- **Frontend**: React, Vite, TypeScript, Tailwind CSS, TanStack Query; same-origin API with cookie sessions and CSRF protection.
-- **Image contents**: Python 3.13 with locked dependencies (uv), FFmpeg and Noto fonts for Devanagari, Telugu, Tamil, Bengali and Gurmukhi; runs as a non-root user.
-- **Hosting**: the planned hosted route (Cloudflare, Neon, R2) is pending an owner decision; see `infra/README.md`.
+Diagrams: [docs/reference/architecture-diagrams.md](docs/reference/architecture-diagrams.md) (v1.4, as built).
+
+- **One image.** FastAPI serves `/api/**` and the built React SPA. A durable worker handles jobs and the outbox (`FOR UPDATE SKIP LOCKED`, heartbeat). Locally it runs as a separate Compose `worker`. On Render it runs inside the web process (D35). Migrations are advisory-locked and run before start.
+- **Voice pipeline (D40–D42).** Ingest creates a durable job, then Sarvam STT, then an agent turn (business snapshot, Gemini via Google ADK, serialised tools). Complete drafts are auto-recorded through the confirm controller. Incomplete notes get a question. A grounding check validates the amounts and record claims in each reply. Undo and corrections post reversing amendments. All other screens are read-only.
+- **PostgreSQL** (16 locally, Neon in production): `scribe_owner` runs migrations. `scribe_app` is non-superuser and NOBYPASSRLS. Every business table is workspace-scoped with forced RLS. ADK sessions are in the `adk` schema.
+- **Artifacts:** a private local volume, or the RLS-scoped `artifact_blob` table in Neon when hosted (`ARTIFACT_BACKEND=postgres`).
+- **Auth:** email and password with cookie sessions and CSRF (D38). SMS OTP and WhatsApp are off (D39).
+- **Image:** Python 3.13 (uv-locked), FFmpeg and Noto Indic fonts, running as a non-root user. Frontend: React, Vite, TypeScript, Tailwind, TanStack Query.
 
 ## Repository layout
 

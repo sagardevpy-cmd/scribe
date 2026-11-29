@@ -1,11 +1,15 @@
-import { useQuery } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
-import { Link } from "react-router";
-import { api, queryKeys } from "../../api/endpoints";
-import { candidateDescription, candidateLabel, transcriptText, type CandidateBrief, type Clarification, type DraftCandidate } from "../../api/voice";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState, type FormEvent } from "react";
+import { candidateDescription, candidateLabel, isTerminalJob, transcriptText, type CandidateBrief, type Clarification, type DraftCandidate } from "../../api/voice";
 import { Alert, Button, Card, TextField } from "../../components/ui";
+import { DocumentDownload } from "../statements/DocumentDownload";
 import { useWorkspace } from "../../state/workspace";
+import { DraftActionCard } from "./DraftActionCard";
+import { RecordedTable } from "./RecordedTable";
 import { CLARIFY, FAILED, timelineSteps, useJob, type StepState } from "./jobState";
+
+/** Model-written replies (D42) may be Hindi in Devanagari; mark them so screen readers and fonts pick Hindi. */
+const DEVANAGARI = /[\u0900-\u097F]/;
 
 function StepIcon({ state }: { state: StepState }) {
   if (state === "done") return <span className="flex size-6 items-center justify-center rounded-full bg-brand-800 text-sm font-bold text-white" aria-hidden="true">✓</span>;
@@ -30,9 +34,32 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
   const data = job.data;
   const steps = timelineSteps(data, hasAudio);
   const transcript = transcriptText(data);
-  const draftIds = data?.draft_ids ?? [];
+  const recorded = data?.recorded ?? [];
+  const recordedIds = new Set(recorded.map((r) => r.draft_id));
+  // D41: recorded entries go in the table; only still-open drafts (questions, an owner merge) get cards.
+  const draftIds = Array.from(new Set([...(data?.draft_ids ?? []), ...(data?.drafts ?? []).map((d) => d.id)])).filter((id) => !recordedIds.has(id));
+  const parked = data?.parked ?? [];
+  // After a confirm, waiting drafts (e.g. an arrival for a just-confirmed farmer) appear on the job: refetch a few times.
+  const refreshAfterDecision = () => {
+    void job.refetch();
+    for (const ms of [1500, 4000, 8000]) window.setTimeout(() => void job.refetch(), ms);
+  };
+  const documents = data?.documents ?? [];
   const state = data?.state ?? "received";
   const failed = FAILED.has(state) || data?.stage === "rejected" || data?.stage === "failed";
+  const queryClient = useQueryClient();
+  const terminalNow = isTerminalJob(data?.state, data?.stage);
+  const ws = useWorkspace();
+  const recordedCount = data?.recorded?.length ?? 0;
+  useEffect(() => {
+    if (terminalNow) void queryClient.invalidateQueries({ queryKey: ["draft"] });
+  }, [terminalNow, queryClient]);
+  useEffect(() => {
+    if (recordedCount > 0) {
+      void queryClient.invalidateQueries({ queryKey: ["workspace", ws.workspaceId] });
+      void queryClient.invalidateQueries({ queryKey: ["views", ws.workspaceId] });
+    }
+  }, [recordedCount, queryClient, ws.workspaceId]);
   const current = steps.find((s) => s.state === "active" || s.state === "failed") ?? steps[steps.length - 1];
 
   return (
@@ -54,7 +81,7 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
           </li>
         ))}
       </ol>
-      <p className="mt-2 text-sm text-stone-700">Received is not saved. Only a confirmed draft with a receipt is saved.</p>
+      <p className="mt-2 text-sm text-stone-700">Complete entries are recorded automatically; if anything is missing you will be asked.</p>
 
       {job.isError ? (
         <div className="mt-3">
@@ -74,10 +101,12 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
         </div>
       ) : null}
 
-      {data?.reply && !CLARIFY.has(state) && !failed ? (
+      {data?.reply && !failed && data.reply.trim() !== (data.clarification?.question ?? "").trim() ? (
         <div className="mt-3 rounded-xl border border-stone-300 bg-white p-3" data-testid="job-reply">
           <p className="text-sm font-semibold text-stone-700">TradeScribe</p>
-          <p className="break-words">{data.reply}</p>
+          <p className="text-base leading-relaxed break-words whitespace-pre-line" lang={DEVANAGARI.test(data.reply) ? "hi" : undefined}>
+            {data.reply}
+          </p>
         </div>
       ) : null}
 
@@ -106,11 +135,41 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
         />
       ) : null}
 
+      {parked.length > 0 ? (
+        <ul className="mt-3 flex flex-col gap-2" data-testid="job-parked">
+          {parked.map((p, i) => (
+            <li key={i} className="rounded-xl border-2 border-dashed border-stone-400 bg-stone-50 p-3">
+              <p className="text-sm font-bold text-stone-700">Waiting · not created yet</p>
+              <p className="font-semibold break-words">{p.summary ?? p.kind?.replace(/_/g, " ") ?? "Next step"}</p>
+              {p.waiting_for || !p.summary ? (
+                <p className="text-sm text-stone-700">Will be created after you confirm {p.waiting_for ?? "the new person above"}.</p>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {documents.length > 0 ? (
+        <ul className="mt-3 flex flex-col gap-2" data-testid="job-documents">
+          {documents.map((doc) => (
+            <li key={doc.id} className="rounded-xl border-2 border-brand-700 bg-white p-3">
+              <p className="font-semibold">
+                {doc.label ?? doc.type?.replace(/_/g, " ") ?? "Statement"} {doc.serial ?? ""}
+                {doc.revision ? ` · version ${doc.revision}` : ""}
+              </p>
+              <DocumentDownload documentId={doc.id} language={doc.language} serial={doc.serial} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <RecordedTable items={recorded} />
+
       {draftIds.length > 0 ? (
         <ul className="mt-3 flex flex-col gap-2">
           {draftIds.map((id) => (
             <li key={id}>
-              <DraftSummaryCard draftId={id} />
+              <DraftActionCard draftId={id} onSettled={refreshAfterDecision} />
             </li>
           ))}
         </ul>
@@ -134,10 +193,11 @@ function ClarificationBox({
   const missing = clarification.missing_fields ?? [];
   const raw = clarification.candidates ?? {};
   const candidates = Object.entries(raw)
-    .filter(([k]) => k !== "draft" && k !== "duplicate_of")
+    .filter(([k]) => k !== "draft" && k !== "duplicate_of" && k !== "transport_lots")
     .flatMap(([, v]) => v as CandidateBrief[]);
   const draftChoices = missing.includes("draft") ? ((raw["draft"] ?? []) as DraftCandidate[]) : [];
   const fixedChoices = clarification.choices ?? [];
+  const transportLots = (raw["transport_lots"] ?? []) as { ref?: string | null; farmer?: string | null; parked?: boolean }[];
   const newBuyerFirst = missing.includes("confirm_new_buyer");
   const [text, setText] = useState("");
   const submit = (e: FormEvent) => {
@@ -145,12 +205,37 @@ function ClarificationBox({
     if (text.trim()) onAnswer(text.trim());
   };
   return (
-    <div className="mt-3 rounded-xl border-2 border-amber-500 bg-amber-50 p-3" data-testid="clarification">
-      <p className="text-lg font-bold text-amber-950">{question}</p>
+    <div className="mt-3 rounded-xl border-2 border-amber-500 bg-amber-50 p-4" data-testid="clarification" role="group" aria-label="Question from the assistant">
+      <p className="text-sm font-bold tracking-wide text-amber-900 uppercase">Needs your answer</p>
+      <p className="mt-1 text-xl font-bold break-words whitespace-pre-line text-amber-950" data-testid="clarification-question" lang={/[\u0900-\u097F]/.test(question) ? "hi" : undefined}>
+        {question}
+      </p>
+      <button
+        type="button"
+        onClick={() => {
+          const mic = document.querySelector<HTMLButtonElement>('[data-testid="record-toggle"]');
+          mic?.scrollIntoView({ block: "center" });
+          mic?.focus();
+        }}
+        className="mt-3 inline-flex min-h-12 items-center gap-2 rounded-xl bg-brand-800 px-4 font-semibold text-white hover:bg-brand-900"
+        data-testid="answer-with-mic"
+      >
+        Answer with the mic
+      </button>
       {newBuyerFirst ? (
         <p className="mt-2 rounded-lg bg-white px-3 py-2 font-semibold" data-testid="confirm-new-buyer">
           Confirm the new buyer first (below). The sale will then be drafted automatically; nothing is saved until you confirm it.
         </p>
+      ) : null}
+      {transportLots.length > 0 ? (
+        <ul className="mt-2 flex flex-wrap gap-2" aria-label="Lots waiting for a transport charge" data-testid="transport-lots">
+          {transportLots.map((l, i) => (
+            <li key={l.ref ?? i} className="rounded-full border border-amber-600 bg-white px-3 py-1 text-sm font-semibold">
+              {l.farmer ?? "Lot"}
+              {l.parked ? " (waiting)" : ""}
+            </li>
+          ))}
+        </ul>
       ) : null}
       {draftChoices.length > 0 ? (
         <ul className="mt-2 flex flex-col gap-2" aria-label="Which draft">
@@ -205,31 +290,6 @@ function ClarificationBox({
           Send answer
         </Button>
       </form>
-    </div>
-  );
-}
-
-function DraftSummaryCard({ draftId }: { draftId: string }) {
-  const ws = useWorkspace();
-  const draft = useQuery({
-    queryKey: queryKeys.draft(draftId),
-    queryFn: () => api.draft(ws.workspaceId, draftId),
-  });
-  const d = draft.data;
-  const saved = d?.status === "committed";
-  return (
-    <div className={`rounded-xl border-2 p-3 ${saved ? "border-brand-700 bg-brand-50" : "border-amber-500 bg-white"}`} data-testid="job-draft">
-      <p className="text-sm font-bold">{saved ? `Saved · receipt ${d?.receipt?.short_ref ?? ""}` : d ? "Draft · not saved yet" : "Loading draft…"}</p>
-      {d?.preview.summary ? <p className="mt-1 text-lg font-semibold">{d.preview.summary}</p> : null}
-      {d && d.preview.missing_fields?.length ? (
-        <p className="mt-1 text-sm text-stone-800">Missing: {d.preview.missing_fields.join(", ").replace(/_/g, " ")}</p>
-      ) : null}
-      <Link
-        to={ws.path(`drafts/${draftId}`)}
-        className="mt-2 inline-flex min-h-12 items-center justify-center rounded-xl bg-brand-800 px-4 font-semibold text-white hover:bg-brand-900"
-      >
-        {saved ? "Open receipt" : "Review and confirm"}
-      </Link>
     </div>
   );
 }

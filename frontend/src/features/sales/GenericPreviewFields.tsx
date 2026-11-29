@@ -2,7 +2,8 @@ import type { Draft } from "../../api/types";
 import { Card, RefBadge } from "../../components/ui";
 import { formatQuantity } from "../../lib/decimal";
 import { formatDate } from "../../lib/format";
-import { formatPaise, isPaiseString } from "../../lib/money";
+import { isPaiseString } from "../../lib/money";
+import { SafeAmount } from "./previewKit";
 
 const SKIP = new Set(["summary", "effects", "journal_lines", "warnings", "missing_fields", "candidates"]);
 
@@ -16,7 +17,7 @@ function render(key: string, value: unknown): React.ReactNode {
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (typeof value === "number") return String(value);
   if (typeof value === "string") {
-    if (key.endsWith("_paise") && isPaiseString(value)) return <span className="tabular">{formatPaise(value)}</span>;
+    if (key.endsWith("_paise") && isPaiseString(value)) return <SafeAmount k={key} value={value} size="sm" />;
     if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDate(value);
     if (/quantity|stock/.test(key)) return <span className="tabular">{formatQuantity(value)}</span>;
     return value;

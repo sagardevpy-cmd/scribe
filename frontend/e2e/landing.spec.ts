@@ -20,8 +20,8 @@ test("home page shows the product story, sections and both calls to action", asy
   await expect(page.getByRole("heading", { name: "WhatsApp channel — coming soon" })).toBeVisible();
   await page.getByText("Does it work on WhatsApp?").click();
   await expect(page.getByText("Not yet. A WhatsApp channel is coming soon; everything works in the website today.")).toBeVisible();
-  await page.getByText("Can the AI save a sale without me?").click();
-  await expect(page.getByText("The assistant only prepares a draft.")).toBeVisible();
+  await page.getByText("Does it save entries automatically?").click();
+  await expect(page.getByText("A complete, clear entry is recorded right away")).toBeVisible();
   await expect(page.getByRole("contentinfo")).toContainText("Made by Team Dhwani");
   const text = (await page.locator("body").innerText()).toLowerCase();
   for (const leak of ["demo", "service status", "configured", "twilio", "sarvam", "gemini", "provider", "not set up"]) {

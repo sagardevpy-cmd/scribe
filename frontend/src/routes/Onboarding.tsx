@@ -75,7 +75,7 @@ function OnboardingWizard({ me }: { me: Me }) {
     onSuccess: async (ws) => {
       lastWorkspace.set(ws.id);
       await queryClient.invalidateQueries({ queryKey: queryKeys.me });
-      await navigate(`/w/${ws.id}`, { replace: true });
+      await navigate(`/w/${ws.id}/assistant`, { replace: true });
     },
     onError: (error) => {
       if (isApiError(error, "validation_failed")) {
@@ -401,6 +401,12 @@ function OnboardingWizard({ me }: { me: Me }) {
           </div>
         ) : null}
 
+        {step === "review" ? (
+          <p className="mb-3 rounded-lg bg-brand-50 px-3 py-2 text-stone-800" data-testid="onboarding-voice-note">
+            Next, just speak your entries. Complete entries are recorded automatically and shown in a table; if something is missing, the assistant
+            asks. To fix one, say “galat hai, hata do” or tap Undo.
+          </p>
+        ) : null}
         <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
           {stepIndex > 0 ? (
             <Button variant="secondary" onClick={() => goTo(stepIndex - 1)}>

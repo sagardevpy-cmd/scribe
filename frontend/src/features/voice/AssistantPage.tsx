@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from "react";
-import { Link, useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { ApiError } from "../../api/client";
 import { api, queryKeys } from "../../api/endpoints";
 import { uploadAudio, voiceApi, type IntakeAck } from "../../api/voice";
@@ -11,6 +11,8 @@ import { useWorkspace } from "../../state/workspace";
 import { enqueueRecording, QueueUnavailableError } from "../offline/queue";
 import { JobCard } from "./JobTimeline";
 import { SampleNotes } from "./SampleNotes";
+import { isHintKey } from "./hints";
+import { VoiceExamples } from "./VoiceExamples";
 import { ConversationTimeline } from "./ConversationTimeline";
 import { CAPTURE_ERROR_MESSAGES, classifyDuration, formatElapsed, HARD_CAP_MS, PROCESSABLE_MS } from "./mime";
 import { useRecorder, type Recording } from "./useRecorder";
@@ -49,6 +51,9 @@ function intakeErrorMessage(error: unknown): { title: string; body: string } {
 
 export function AssistantPage() {
   const ws = useWorkspace();
+  const [params] = useSearchParams();
+  const hintParam = params.get("hint");
+  const hint = isHintKey(hintParam) ? hintParam : null;
   const config = useQuery({ queryKey: queryKeys.config, queryFn: api.config, staleTime: 60_000 });
   const recorder = useRecorder();
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -182,15 +187,11 @@ export function AssistantPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle sub="Say or type a sale. You will see a draft to check before anything is saved.">Speak a sale</PageTitle>
+      <PageTitle sub="Say what happened — arrivals, sales, money, settlements, pattis, questions or closing the day. Complete entries are recorded automatically and shown as a table; if something is missing, the assistant asks.">Speak</PageTitle>
 
       {notConfigured ? (
         <Alert tone="warning" title="Voice notes can't be understood right now" live={false}>
-          Notes you send are kept, but may not turn into drafts yet. You can always use the{" "}
-          <Link to={ws.path("sales/new")} className="font-semibold underline underline-offset-4">
-            New sale form
-          </Link>
-          .
+          Notes you send are kept, but may not turn into drafts yet. Please try again a little later.
         </Alert>
       ) : null}
 
@@ -312,11 +313,13 @@ export function AssistantPage() {
         )}
       </Card>
 
+      <VoiceExamples highlight={hint} />
+
       {ws.isSample ? <SampleNotes onSent={(ack, label) => addTurn({ id: ack.job_id, kind: "text", text: label, ack })} /> : null}
 
       <Card labelledBy="type-title">
         <h2 id="type-title" className="text-lg font-bold">
-          Or type it
+          Can&apos;t use the mic? Type instead
         </h2>
         <form onSubmit={submitText} noValidate className="mt-2 flex flex-col gap-3">
           <TextArea
@@ -340,12 +343,6 @@ export function AssistantPage() {
             Send
           </Button>
         </form>
-        <p className="mt-3 text-sm text-stone-700">
-          Prefer a form?{" "}
-          <Link to={ws.path("sales/new")} className="inline-flex min-h-11 items-center font-semibold text-brand-900 underline underline-offset-4">
-            Enter a sale by hand
-          </Link>
-        </p>
       </Card>
 
       <div ref={timelineRef} tabIndex={-1} role="region" aria-label="Your notes" className="flex flex-col gap-3 outline-none">

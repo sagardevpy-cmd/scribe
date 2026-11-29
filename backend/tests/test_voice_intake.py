@@ -6,9 +6,18 @@ import hashlib
 import uuid
 from typing import Any
 
+import pytest
+
 from app.db import scoped_transaction
 from tests.conftest import ApiClient, superuser_sql
 from tests.voice_fakes import FIXTURES, tone_wav
+
+
+@pytest.fixture(autouse=True)
+def _manual_confirm(request: pytest.FixtureRequest) -> None:
+    """These tests exercise draft cards; D41 auto-record has its own tests (test_voice_d41.py)."""
+    if "app" in request.fixturenames:
+        request.getfixturevalue("app").state.settings.voice_auto_record = False
 
 
 async def post_audio(

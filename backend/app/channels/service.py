@@ -680,7 +680,7 @@ class FollowupPending(RuntimeError):
     """The intake job has not reached a terminal stage yet; the worker retries with backoff."""
 
 
-FINAL_STAGES = ("drafted", "clarification", "rejected", "failed")
+FINAL_STAGES = ("drafted", "answered", "clarification", "rejected", "failed")
 
 
 async def followup(engine: AsyncEngine, payload: dict[str, Any]) -> str:
@@ -697,26 +697,28 @@ async def followup(engine: AsyncEngine, payload: dict[str, Any]) -> str:
     if status["stage"] not in FINAL_STAGES:
         raise FollowupPending(status["stage"])
     pmid = payload["provider_message_id"]
-    if status["stage"] == "drafted" and status.get("draft_ids"):
-        # Server-generated, honest summary ("not saved yet"); never raw model text.
+    if status["stage"] in ("drafted", "answered"):
+        # Server-generated, honest text ("not saved yet" / the answer); never raw model text.
         if status.get("reply"):
             async with engine.begin() as conn:
                 await ingress_scope(conn)
                 await enqueue_outbound(
                     conn,
-                    logical_key=f"reply:{pmid}:drafted",
+                    logical_key=f"reply:{pmid}:{status['stage']}",
                     to_wa_id=payload["wa_id"],
                     message_type="text",
                     body={"text": str(status["reply"])[:4000]},
                     workspace_id=ws,
                 )
-        for draft_id in status["draft_ids"]:
+        draft_ids = [d["id"] for d in status.get("drafts") or [] if isinstance(d, dict) and d.get("id")]
+        for draft_id in draft_ids or status.get("draft_ids") or []:
             try:
                 draft = await get_draft(engine, actor, UUID(draft_id), ws)
             except AppError:
                 continue
-            await send_draft_preview(engine, user_id, draft)
-        return "drafted"
+            if draft["status"] in ("awaiting_confirmation", "blocked"):
+                await send_draft_preview(engine, user_id, draft)
+        return status["stage"]
     if status["stage"] == "clarification":
         clar = status.get("clarification") or {}
         text = status.get("reply") or (clar.get("question") if isinstance(clar, dict) else None)

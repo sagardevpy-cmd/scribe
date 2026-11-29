@@ -19,6 +19,13 @@ from tests.test_voice_pipeline import actor_for, drain, fakes, market, send_text
 from tests.voice_fakes import GOLDEN_TEXT, FakeInterpreter, golden_script
 
 
+@pytest.fixture(autouse=True)
+def _manual_confirm(request: pytest.FixtureRequest) -> None:
+    """These tests exercise draft cards; D41 auto-record has its own tests (test_voice_d41.py)."""
+    if "app" in request.fixturenames:
+        request.getfixturevalue("app").state.settings.voice_auto_record = False
+
+
 async def poll(worker: Worker, seconds: float) -> None:
     end = time.monotonic() + seconds
     while time.monotonic() < end:
@@ -70,16 +77,16 @@ async def test_crash_between_create_and_record_makes_no_second_draft(
 ) -> None:
     from app.voice import pipeline
 
-    original = pipeline._Turn._record_draft
+    original = pipeline._Turn._link_draft
     calls = {"n": 0}
 
     async def crash_once(self: Any, *args: Any, **kwargs: Any) -> Any:
         calls["n"] += 1
         if calls["n"] == 1:
-            raise RuntimeError("worker died after create_draft")
+            raise RuntimeError("worker died after create_draft, before linking it to the note")
         return await original(self, *args, **kwargs)
 
-    monkeypatch.setattr(pipeline._Turn, "_record_draft", crash_once)
+    monkeypatch.setattr(pipeline._Turn, "_link_draft", crash_once)
     receipt = await send_text(owner, GOLDEN_TEXT, "req-crash-draft1")
     await drain(app, fakes())
     assert superuser_sql("SELECT count(*) FROM draft WHERE kind = 'sale'") == [(1,)]
@@ -121,7 +128,7 @@ async def test_no_intent_reply_is_fixed_text(owner: ApiClient, app: Any) -> None
     receipt = await send_text(owner, "namaste", "req-tmpl-noint1")
     await drain(app, fakes(interpreter=FakeInterpreter(script)))
     st = await status(owner, receipt)
-    assert st["reply"] == "I could not find a sale or party in this note. Please say it again."
+    assert st["reply"] == "I could not find an entry in this note. Please say it again."
 
 
 async def test_model_supplied_name_with_claim_is_not_echoed(owner: ApiClient, app: Any, market: dict) -> None:

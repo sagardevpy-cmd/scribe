@@ -4,9 +4,13 @@ import { isApiError } from "../../api/client";
 import { moneyApi, moneyKeys } from "../../api/money";
 import type { Party } from "../../api/types";
 import type { PartyLedger as Ledger } from "../../api/money";
-import { Alert, Card, LinkButton, Loading, RefBadge } from "../../components/ui";
+import { Alert, Card, Loading, RefBadge } from "../../components/ui";
+import { SpeakButton } from "../voice/SpeakButton";
 import { accountLabel, formatDate } from "../../lib/format";
+import { LenaDenaAmount } from "../../components/app/LenaDenaAmount";
+import { toUsForKey } from "../sales/previewData";
 import { formatPaise, paiseSign } from "../../lib/money";
+
 import { useWorkspace } from "../../state/workspace";
 
 export function PartyLedger({ party }: { party: Party }) {
@@ -17,34 +21,14 @@ export function PartyLedger({ party }: { party: Party }) {
   });
   const isBuyer = party.roles.includes("buyer");
   const isFarmer = party.roles.includes("farmer");
-  const enc = encodeURIComponent(party.id);
 
   return (
     <>
-      <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-        {isBuyer && ws.can("record_payments") ? (
-          <LinkButton to={ws.path(`money/collection/new?buyer=${enc}`)} variant="secondary">
-            Money received
-          </LinkButton>
-        ) : null}
-        {isFarmer && ws.can("record_payments") ? (
-          <>
-            <LinkButton to={ws.path(`money/payout/new?farmer=${enc}`)} variant="secondary">
-              Pay farmer
-            </LinkButton>
-            <LinkButton to={ws.path(`money/advance/new?farmer=${enc}`)} variant="secondary">
-              New advance
-            </LinkButton>
-            {ws.can("settle") ? (
-              <LinkButton to={ws.path(`settlements/farmer-day?farmer=${enc}`)} variant="secondary">
-                Settle for a day
-              </LinkButton>
-            ) : null}
-          </>
-        ) : null}
-        <LinkButton to={ws.path(`statements?party=${enc}&kind=${isBuyer && !isFarmer ? "buyer_statement" : "farmer_daily_patti"}`)} variant="secondary">
-          Statement
-        </LinkButton>
+      <div className="mt-4 flex flex-col gap-3">
+        <SpeakButton hint={isBuyer && !isFarmer ? "payment" : "advance"} label={`Speak about ${party.display_name}`} />
+        <Link to={ws.path("statements")} className="inline-flex min-h-11 items-center self-start font-semibold text-brand-900 underline underline-offset-4">
+          Issued statements
+        </Link>
       </div>
       <Card className="mt-4" labelledBy="ledger-title">
         <h2 id="ledger-title" className="text-lg font-bold">
@@ -80,7 +64,9 @@ function LedgerBody({ ledger }: { ledger: Ledger }) {
           {balances.map(([k, v]) => (
             <div key={k} className="flex justify-between gap-2 rounded-lg bg-stone-100 px-3 py-2">
               <dt className="text-stone-700">{accountLabel(k)}</dt>
-              <dd className="tabular font-semibold">{formatPaise(v)}</dd>
+              <dd>
+                <LenaDenaAmount toUsPaise={toUsForKey(k, v)} size="sm" />
+              </dd>
             </div>
           ))}
         </dl>
@@ -138,7 +124,9 @@ function LedgerBody({ ledger }: { ledger: Ledger }) {
                     <span className="tabular block font-semibold">
                       {paiseSign(e.debit_paise) ? `Dr ${formatPaise(e.debit_paise)}` : `Cr ${formatPaise(e.credit_paise)}`}
                     </span>
-                    <span className="tabular block text-sm text-stone-600">Balance {formatPaise(e.running_balance_paise)}</span>
+                    <span className="mt-1 flex items-center justify-end gap-2 text-sm text-stone-600">
+                      Balance <LenaDenaAmount toUsPaise={toUsForKey(e.account, e.running_balance_paise)} size="sm" testId="ledger-running-balance" />
+                    </span>
                   </span>
                 </div>
                 {canAmend && e.event_kind === "opening_balance" ? (

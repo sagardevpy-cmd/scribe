@@ -24,6 +24,13 @@ from tests.voice_fakes import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _manual_confirm(request: pytest.FixtureRequest) -> None:
+    """These tests exercise draft cards; D41 auto-record has its own tests (test_voice_d41.py)."""
+    if "app" in request.fixturenames:
+        request.getfixturevalue("app").state.settings.voice_auto_record = False
+
+
 @pytest.fixture
 async def market(owner: ApiClient, farmer: dict[str, Any]) -> dict[str, Any]:
     lot = await owner.create_lot(farmer["id"])
@@ -161,8 +168,8 @@ async def test_more_than_ten_instructions_asks_to_split(owner: ApiClient, app: A
     receipt = await send_text(owner, "gyarah bikri", "req-many-00001")
     await drain(app, fakes(interpreter=FakeInterpreter(many_sales_script)))
     st = await status(owner, receipt)
-    assert st["stage"] == "clarification" and "split" in st["clarification"]["question"]
-    assert st["draft_ids"] == [] and superuser_sql("SELECT count(*) FROM draft WHERE kind = 'sale'")[0][0] == 0
+    assert st["stage"] == "clarification" and "At most 10 entries per note" in st["clarification"]["question"]
+    assert len(st["draft_ids"]) == 10 and superuser_sql("SELECT count(*) FROM draft WHERE kind = 'sale'")[0][0] == 10
 
 
 async def test_model_supplied_workspace_and_foreign_lot_are_ignored(

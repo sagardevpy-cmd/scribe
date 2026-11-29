@@ -66,6 +66,7 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-2.5-flash"
     gemini_timeout_seconds: float = Field(default=60.0, gt=0)
     ffmpeg_path: str = ""
+    voice_auto_record: bool = True
     # D39: master switch for the WhatsApp channel; credentials alone never turn it on.
     whatsapp_enabled: bool = False
     whatsapp_access_token: SecretStr = SecretStr("")

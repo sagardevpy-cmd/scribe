@@ -6,10 +6,12 @@ import { createQueryClient } from "./queryClient";
 import { Landing } from "./routes/Landing";
 import { NotFound } from "./routes/NotFound";
 import { RootLayout } from "./routes/RootLayout";
+import { RouteError } from "./routes/RouteError";
 
 const router = createBrowserRouter([
   {
     element: <RootLayout />,
+    errorElement: <RouteError />,
     hydrateFallbackElement: <Loading />,
     children: [
       { path: "/", element: <Landing /> },
@@ -27,30 +29,27 @@ const router = createBrowserRouter([
         children: [
           { index: true, lazy: () => import("./routes/app/Home").then((m) => ({ Component: m.Home })) },
           { path: "parties", lazy: () => import("./routes/app/PartiesList").then((m) => ({ Component: m.PartiesList })) },
-          { path: "parties/new", lazy: () => import("./routes/app/PartyNew").then((m) => ({ Component: m.PartyNew })) },
+          { path: "parties/new", lazy: () => import("./features/voice/VoiceRedirect").then((m) => ({ Component: m.VoiceRedirect })) },
           { path: "parties/:partyId", lazy: () => import("./routes/app/PartyDetail").then((m) => ({ Component: m.PartyDetail })) },
-          {
-            path: "parties/:partyId/opening",
-            lazy: () => import("./routes/app/OpeningBalanceNew").then((m) => ({ Component: m.OpeningBalanceNew })),
-          },
+          { path: "parties/:partyId/opening", lazy: () => import("./features/voice/VoiceRedirect").then((m) => ({ Component: m.VoiceRedirect })) },
           { path: "lots", lazy: () => import("./routes/app/LotsList").then((m) => ({ Component: m.LotsList })) },
-          { path: "lots/new", lazy: () => import("./routes/app/LotNew").then((m) => ({ Component: m.LotNew })) },
+          { path: "lots/new", lazy: () => import("./features/voice/VoiceRedirect").then((m) => ({ Component: m.VoiceRedirect })) },
           { path: "lots/:lotId", lazy: () => import("./routes/app/LotDetail").then((m) => ({ Component: m.LotDetail })) },
-          {
-            path: "lots/:lotId/arrivals/new",
-            lazy: () => import("./routes/app/ArrivalNew").then((m) => ({ Component: m.ArrivalNew })),
-          },
+          { path: "lots/:lotId/arrivals/new", lazy: () => import("./features/voice/VoiceRedirect").then((m) => ({ Component: m.VoiceRedirect })) },
           { path: "drafts/:draftId", lazy: () => import("./routes/app/DraftPage").then((m) => ({ Component: m.DraftPage })) },
           { path: "assistant", lazy: () => import("./features/voice/AssistantPage").then((m) => ({ Component: m.AssistantPage })) },
-          { path: "sales/new", lazy: () => import("./features/sales/SaleNew").then((m) => ({ Component: m.SaleNew })) },
-          { path: "money", lazy: () => import("./features/payments/MoneyForms").then((m) => ({ Component: m.MoneyHub })) },
-          { path: "money/collection/new", lazy: () => import("./features/payments/MoneyForms").then((m) => ({ Component: m.CollectionNew })) },
-          { path: "money/payout/new", lazy: () => import("./features/payments/MoneyForms").then((m) => ({ Component: m.PayoutNew })) },
-          { path: "money/advance/new", lazy: () => import("./features/payments/MoneyForms").then((m) => ({ Component: m.AdvanceNew })) },
-          { path: "money/cost/new", lazy: () => import("./features/payments/MoneyForms").then((m) => ({ Component: m.CostPaymentNew })) },
-          { path: "settlements/farmer-day", lazy: () => import("./features/settlement/SettlementForms").then((m) => ({ Component: m.FarmerDaySettlementNew })) },
-          { path: "lots/:lotId/settle", lazy: () => import("./features/settlement/SettlementForms").then((m) => ({ Component: m.SettlementNew })) },
-          { path: "lots/:lotId/return", lazy: () => import("./features/settlement/SettlementForms").then((m) => ({ Component: m.LotReturnNew })) },
+          { path: "sales/new", lazy: () => import("./features/voice/VoiceRedirect").then((m) => ({ Component: m.VoiceRedirect })) },
+          { path: "money", lazy: () => import("./features/views/MoneyPage").then((m) => ({ Component: m.MoneyPage })) },
+          { path: "sales", lazy: () => import("./features/views/SalesPage").then((m) => ({ Component: m.SalesPage })) },
+          { path: "money/*", lazy: () => import("./features/voice/VoiceRedirect").then((m) => ({ Component: m.VoiceRedirect })) },
+          { path: "settlements/*", lazy: () => import("./features/voice/VoiceRedirect").then((m) => ({ Component: m.VoiceRedirect })) },
+          { path: "money/collection/new", lazy: () => import("./features/voice/VoiceRedirect").then((m) => ({ Component: m.VoiceRedirect })) },
+          { path: "money/payout/new", lazy: () => import("./features/voice/VoiceRedirect").then((m) => ({ Component: m.VoiceRedirect })) },
+          { path: "money/advance/new", lazy: () => import("./features/voice/VoiceRedirect").then((m) => ({ Component: m.VoiceRedirect })) },
+          { path: "money/cost/new", lazy: () => import("./features/voice/VoiceRedirect").then((m) => ({ Component: m.VoiceRedirect })) },
+          { path: "settlements/farmer-day", lazy: () => import("./features/voice/VoiceRedirect").then((m) => ({ Component: m.VoiceRedirect })) },
+          { path: "lots/:lotId/settle", lazy: () => import("./features/voice/VoiceRedirect").then((m) => ({ Component: m.VoiceRedirect })) },
+          { path: "lots/:lotId/return", lazy: () => import("./features/voice/VoiceRedirect").then((m) => ({ Component: m.VoiceRedirect })) },
           { path: "statements", lazy: () => import("./features/statements/StatementsPage").then((m) => ({ Component: m.StatementsPage })) },
           { path: "reports", lazy: () => import("./features/reports/ReportsPage").then((m) => ({ Component: m.ReportsPage })) },
           { path: "more", lazy: () => import("./routes/app/More").then((m) => ({ Component: m.More })) },
