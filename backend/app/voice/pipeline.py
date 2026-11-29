@@ -163,6 +163,116 @@ def _party_identity(p: dict[str, Any], proposals: list[dict[str, Any]]) -> str |
     return None
 
 
+SALE_CUES = re.compile(
+    r"(रुपय|रुपए|rupay|rupee|rupaye|\brs\b|₹|\brate\b|भाव|bhav|बेच|bech|उधार|udhaar|udhar|नकद|nakad|naqad|"
+    r"\bको\b|\bko\b)",
+    re.IGNORECASE,
+)
+COST_CUES = re.compile(
+    r"(हमाली|hamali|hammali|मजदूरी|मज़दूरी|majdoori|mazdoori|labour|labor|पल्लेदारी|palledari|transport|"
+    r"ट्रांसपोर्ट|भाड़ा|भाडा|bhada|bhaada|गाड़ी\s*भाड़ा)",
+    re.IGNORECASE,
+)
+TRANSPORT_CUES = re.compile(r"(transport|ट्रांसपोर्ट|भाड़ा|भाडा|bhada|bhaada)", re.IGNORECASE)
+HAS_NUMBER = re.compile(r"(\d|सौ|हज़ार|हजार|sau|hazaar|hazar|बीस|तीस|चालीस|पचास|bees|tees|chalees|pachaas)")
+MODE_CUES = (
+    (re.compile(r"(नकद|नगद|nakad|naqad|nagad|cash|कैश)", re.IGNORECASE), "cash"),
+    (re.compile(r"(upi|यूपीआई|gpay|phonepe|paytm)", re.IGNORECASE), "upi"),
+    (re.compile(r"(bank|बैंक|neft|rtgs|cheque|चेक)", re.IGNORECASE), "bank"),
+)
+
+
+def _text_mode(text: str) -> str | None:
+    for pattern, mode in MODE_CUES:
+        if pattern.search(text):
+            return mode
+    return None
+
+
+def routing_guard(scope: ToolScope, text: str, *, final: bool = False) -> str | None:
+    """Server-side checks on the model's tool routing. Returns a fixed nudge for one retry, or (final=True)
+    records a fixed notice so an intent the model missed is never silently lost."""
+    proposals = scope.proposals
+    live = [p for p in proposals if not p.get("superseded")]
+    # Labour/transport payment misread as an arrival: reroute an existing farmer's crop-less, quantity-less
+    # lot_intake to a cost payment.
+    if COST_CUES.search(text):
+        for p in live:
+            f = p.get("fields") or {}
+            if p["intent"] != "lot_intake" or not f.get("farmer_id") or f.get("crop") or f.get("quantity"):
+                continue
+            amount = (
+                f.get("labour_flat_paise")
+                or f.get("transport_paise")
+                or ((f.get("advance_context") or {}).get("amount_paise"))
+            )
+            fields: dict[str, Any] = {
+                "category": "transport" if TRANSPORT_CUES.search(text) else "labour",
+                "note": "Paid for the farmer's lot (voice note)",
+            }
+            missing: list[str] = []
+            if amount and int(amount) > 0:
+                fields["amount_paise"] = str(amount)
+            else:
+                missing.append("amount")
+            mode = _text_mode(text)
+            if mode:
+                fields["mode"] = mode
+            else:
+                missing.append("mode")
+            p.clear()
+            p.update(
+                {
+                    "intent": "cost_payment",
+                    "status": "ready" if not missing else "incomplete",
+                    "fields": fields,
+                    "missing_fields": missing,
+                    "ambiguities": {},
+                    "problems": {},
+                    "rerouted_from": "lot_intake",
+                }
+            )
+        suspicious = [
+            p
+            for p in live
+            if p["intent"] == "lot_intake"
+            and not (p.get("fields") or {}).get("crop")
+            and not (p.get("fields") or {}).get("quantity")
+        ]
+        has_cost = any(p["intent"] == "cost_payment" for p in live)
+        if suspicious and has_cost:
+            for p in suspicious:
+                p["superseded"] = True
+        elif suspicious and not final:
+            return (
+                "[server check] This note is a labour/transport (hamali/bhada) payment, not a new arrival. "
+                "Call propose_cost_payment for it and do not propose an arrival."
+            )
+    # A new buyer registered but the sale in the same note was dropped.
+    buyers = [p for p in live if p["intent"] == "party_create" and "buyer" in p["fields"].get("roles", [])]
+    has_sale = any(p["intent"] == "sale" for p in live)
+    if buyers and not has_sale and HAS_NUMBER.search(text) and SALE_CUES.search(text):
+        name = buyers[0]["fields"].get("display_name", "")
+        if not final:
+            return (
+                f"[server check] You registered buyer {name}; also call propose_sale for the sale in this note "
+                f"(buyer_query={name})."
+            )
+        scope.proposals.append(
+            {
+                "intent": "notice",
+                "status": "noted",
+                "fields": {},
+                "missing_fields": [],
+                "ambiguities": {},
+                "problems": {},
+                "answer": f"Buyer {name} is ready. The sale wasn't understood; after confirming the buyer, "
+                "please say the sale again.",
+            }
+        )
+    return None
+
+
 def _completeness(q: dict[str, Any]) -> tuple[int, int]:
     bound = q.get("depends_on") is not None or any((q.get("fields") or {}).get(f) for f in PARTY_FIELDS)
     return (len(q.get("problems") or {}), 0 if bound else 1)
@@ -524,6 +634,13 @@ class _Turn:
         try:
             # No transaction or connection is held while the model runs; tools open their own short ones.
             result = await providers.interpreter.interpret(turn, scope)
+            nudge = routing_guard(scope, text)
+            if nudge:
+                # One fixed server nudge in the same turn when the model's routing misses an obvious intent.
+                retry = TurnInput(**{**turn.__dict__, "text": nudge})
+                second = await providers.interpreter.interpret(retry, scope)
+                result.raw = {**result.raw, "nudge": nudge, "nudge_tool_calls": second.raw.get("tool_calls")}
+                routing_guard(scope, text, final=True)
         finally:
             await self.release_turn_lease(src["conversation_id"])
         interpretation = {
@@ -587,7 +704,7 @@ class _Turn:
             elif intent == "party_match":
                 notes.append(f"{p['matched']['name']} already exists ({p['matched']['ref']}); using that record.")
                 drafted[str(i)] = "noted"
-            elif intent == "query":
+            elif intent in ("query", "notice"):
                 notes.append(p["answer"])
                 drafted[str(i)] = "noted"
             elif intent == "statement":
@@ -713,7 +830,8 @@ class _Turn:
                 if merged["missing_fields"]
                 else NEUTRAL_QUESTION
             )
-            merged["question"] = guard_question(merged["question"], fallback)
+            if not all(q.get("server_text") for q in questions):
+                merged["question"] = guard_question(merged["question"], fallback)
             if notes_text:
                 merged["question"] = f"{notes_text} {merged['question']}"
             return await self._finish_clarification(src, merged, interp)

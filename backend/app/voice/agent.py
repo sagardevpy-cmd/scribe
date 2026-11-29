@@ -53,6 +53,12 @@ Examples:
 - "Salim ne 5000 diye UPI se" -> propose_collection(Salim, 5000, upi).
 - "Ramesh ko 3000 de diye nakad" -> propose_payout(Ramesh, 3000, cash).
 - "Hamali ke 800 diye cash" -> propose_cost_payment(labour, 800, cash).
+- "रमेश के लॉट पर 200 रुपये हमाली दी, नकद" -> propose_cost_payment(labour, 200, cash). Any हमाली/hamali/मजदूरी/
+  labour/पल्लेदारी/palledari (labour) or transport/भाड़ा/bhada (transport) amount that was paid ("दी/diya/de diye")
+  is a cost payment, never an arrival or an advance, even when a farmer or lot is named.
+- A sale to a NEW buyer needs BOTH calls: "रमेश वाले टमाटर में से 20 क्रेट सुरेश ट्रेडर्स को 500 रुपये क्रेट उधार" ->
+  propose_party(Suresh Traders, buyer) AND propose_sale(farmer_query=Ramesh, crop=tomato, buyer_query=Suresh Traders,
+  quantity=20, unit=crate, rate_rupees=500, payment_mode=credit).
 - "Ramesh ka tamatar wala lot settle karo" -> propose_settlement(Ramesh, tomato, subject=lot).
 - "Salim ka purana 6500 baaki hai" -> propose_opening_balance(Salim, buyer, buyer_receivable, 6500).
 - "Ramesh ki patti hindi mein banao" -> issue_statement(lot_patti, farmer_query=Ramesh, language=hi).

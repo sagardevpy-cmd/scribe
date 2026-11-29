@@ -206,3 +206,30 @@ async def test_live_today_sales_after_amendment(owner: ApiClient, app: Any, mark
     assert (await owner.confirm(r.json())).status_code == 200
     st = await _live_turn(owner, app, "aaj ki total bikri kitni hui?", "req-live-today-1")
     assert st["stage"] == "answered" and "Today's confirmed sales: 2, total ₹3,900.00." in st["reply"], st["reply"]
+
+
+@needs_gemini
+@pytest.mark.parametrize("attempt", [1, 2, 3])
+async def test_live_sale_to_new_buyer_is_never_lost(owner: ApiClient, app: Any, market: dict, attempt: int) -> None:  # noqa: F811
+    from tests.test_voice_d40 import LOST_SALE_SENTENCE
+
+    st = await _live_turn(owner, app, LOST_SALE_SENTENCE, f"req-live-lost-{attempt}")
+    parked = superuser_sql(
+        "SELECT draft_kind, sale_fields->>'quantity', sale_fields->>'rate_rupees' FROM voice_pending_sale"
+    )
+    assert parked == [("sale", "20", "500")], (parked, st["reply"])
+
+
+@needs_gemini
+@pytest.mark.parametrize("attempt", [1, 2, 3])
+async def test_live_hamali_is_a_cost_payment(owner: ApiClient, app: Any, market: dict, attempt: int) -> None:  # noqa: F811
+    from tests.test_voice_d40 import HAMALI_SENTENCE
+
+    st = await _live_turn(owner, app, HAMALI_SENTENCE, f"req-live-hamali-{attempt}")
+    assert [d["kind"] for d in st["drafts"]] == ["cost_payment"], st["reply"]
+    draft = (await owner.get(f"/api/drafts/{st['drafts'][0]['id']}")).json()
+    assert (draft["payload"]["category"], draft["payload"]["amount_paise"], draft["payload"]["mode"]) == (
+        "labour",
+        "20000",
+        "cash",
+    )

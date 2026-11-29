@@ -41,7 +41,38 @@ credit), `/api/reports/day-summary` (sales gross, commission, labour payable, bu
 with the same key returns the same receipt, a new key creates no second receipt, and the farmer count is unchanged.
 Drafts of an unexpected kind or with a mismatched payload are reported and cancelled, never confirmed.
 
-## Run 2026-11-29, image created 17:56:33Z (migration 0011), final
+## Routing-guard verification, 2026-11-29 (separate stack `scribe-verify` on 18092, created 23:45 IST)
+
+This stack includes s2's routing guards: a sale that gets lost now produces a nudge or a notice, and a hamali note is
+rerouted to `cost_payment`. Steps 2 and 5 already use the two sentences that were misread before, byte for byte:
+"रमेश वाले टमाटर में से 20 क्रेट सुरेश ट्रेडर्स को 500 रुपये क्रेट उधार" and "रमेश के लॉट पर 200 रुपये हमाली दी, नकद".
+
+| Variant | Result |
+|---|---|
+| typed run 1 | 18/18 PASS, exit 0 |
+| typed run 2 | 18/18 PASS, exit 0 |
+| `--audio` run 1 | 18/18 PASS, exit 0 |
+| `--audio` run 2 | 18/18 PASS, exit 0 |
+| `--transport per_lot` ("सब का 0") | 18/18 PASS, exit 0 |
+
+Stored interpretations on 18092:
+- The step-2 sentence produced `party_create` + `sale` in all 5 runs. One run proposed the sale twice in the same turn,
+  and only one sale draft surfaced, so the de-duplication worked.
+- The step-5 sentence produced `cost_payment` in all 5 runs.
+
+## Confirmation run 2026-11-29 (image created 17:56:33Z, includes the same-turn de-duplication fix for bug D)
+
+| Variant | Result |
+|---|---|
+| typed | 18/18 PASS, exit 0 |
+| `--audio` run 1 | 18/18 PASS, exit 0 |
+| `--audio` run 2 | 18/18 PASS, exit 0 |
+| `--transport per_lot` ("सब का 0") | 18/18 PASS, exit 0 |
+
+All four had no failures. Step 1 produced exactly 3 farmer drafts and 3 lot drafts in each run, with no duplicate
+arrival. Step 9 replied "Today's confirmed sales: 2, total ₹13,600.00." in each run.
+
+### Run 2026-11-29, image created 17:56:33Z (migration 0011)
 
 | Step | Typed | Audio (step 1 spoken) | per_lot transport, "सब का 0" |
 |---|---|---|---|

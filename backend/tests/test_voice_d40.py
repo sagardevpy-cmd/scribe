@@ -501,3 +501,76 @@ async def test_explicit_repeat_words_keep_two_deliveries(owner: ApiClient, app: 
 
     st = await run(owner, app, "Ramesh ka 40 crate tamatar do baar aaya", "req-d40-dup-two", twice)
     assert [d["kind"] for d in st["drafts"]] == ["lot_intake", "lot_intake"], st
+
+
+LOST_SALE_SENTENCE = "रमेश वाले टमाटर में से 20 क्रेट सुरेश ट्रेडर्स को 500 रुपये क्रेट उधार"
+HAMALI_SENTENCE = "रमेश के लॉट पर 200 रुपये हमाली दी, नकद"
+
+
+def _party_only(follow_nudge: bool) -> Any:
+    async def script(turn: Any, tools: Any) -> str:
+        if turn.text.startswith("[server check]"):
+            if follow_nudge:
+                await tools.propose_sale(
+                    farmer_query="Ramesh",
+                    crop="tamatar",
+                    buyer_query="Suresh Traders",
+                    quantity="20",
+                    unit="crate",
+                    rate_rupees="500",
+                    payment_mode="udhaar",
+                )
+            return "ok"
+        await tools.propose_party("Suresh Traders", "buyer")
+        return "ok"
+
+    return script
+
+
+async def test_new_buyer_without_sale_gets_one_nudge_and_parks_the_sale(
+    owner: ApiClient, app: Any, market: dict
+) -> None:
+    interp = FakeInterpreter(_party_only(follow_nudge=True))
+    receipt = await send_text(owner, LOST_SALE_SENTENCE, "req-d40-lost-1")
+    await drain(app, fakes(interpreter=interp))
+    st = await status(owner, receipt)
+    assert len(interp.turns) == 2 and interp.turns[1].text.startswith("[server check] You registered buyer Suresh")
+    assert [d["kind"] for d in st["drafts"]] == ["party_create"], st
+    assert superuser_sql("SELECT draft_kind, party_field FROM voice_pending_sale") == [("sale", "buyer_id")]
+    assert "sale will be drafted automatically" in st["reply"]
+
+
+async def test_new_buyer_sale_never_lost_silently(owner: ApiClient, app: Any, market: dict) -> None:
+    interp = FakeInterpreter(_party_only(follow_nudge=False))
+    receipt = await send_text(owner, LOST_SALE_SENTENCE, "req-d40-lost-2")
+    await drain(app, fakes(interpreter=interp))
+    st = await status(owner, receipt)
+    assert len(interp.turns) == 2
+    assert "Buyer Suresh Traders is ready. The sale wasn't understood" in st["reply"]
+
+
+async def test_hamali_misread_as_arrival_is_rerouted_to_cost_payment(owner: ApiClient, app: Any, market: dict) -> None:
+    interp = FakeInterpreter(
+        script_of(
+            (
+                "propose_arrival",
+                {
+                    "farmer_query": "Ramesh",
+                    "advance_kind": "new_cash",
+                    "advance_amount_rupees": "200",
+                    "labour_rupees": "200",
+                },
+            )
+        )
+    )
+    receipt = await send_text(owner, HAMALI_SENTENCE, "req-d40-hamali")
+    await drain(app, fakes(interpreter=interp))
+    st = await status(owner, receipt)
+    assert [d["kind"] for d in st["drafts"]] == ["cost_payment"], st
+    draft = (await owner.get(f"/api/drafts/{st['drafts'][0]['id']}")).json()
+    assert (draft["payload"]["category"], draft["payload"]["amount_paise"], draft["payload"]["mode"]) == (
+        "labour",
+        "20000",
+        "cash",
+    )
+    assert len(interp.turns) == 1

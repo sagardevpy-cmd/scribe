@@ -6,10 +6,12 @@ import { createQueryClient } from "./queryClient";
 import { Landing } from "./routes/Landing";
 import { NotFound } from "./routes/NotFound";
 import { RootLayout } from "./routes/RootLayout";
+import { RouteError } from "./routes/RouteError";
 
 const router = createBrowserRouter([
   {
     element: <RootLayout />,
+    errorElement: <RouteError />,
     hydrateFallbackElement: <Loading />,
     children: [
       { path: "/", element: <Landing /> },
