@@ -7,6 +7,7 @@ Provider calls run outside database transactions; a provider failure never inven
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import importlib
 import logging
 import re
@@ -59,6 +60,8 @@ importlib.import_module("app.dayclose.amendments")  # registers the "amendment" 
 importlib.import_module("app.dayclose.merge")  # registers "party_merge"
 
 TURN_LEASE_POLL_SECONDS = 0.25
+# Short turn lease renewed while the turn runs, so a worker killed mid-turn frees the conversation within a minute.
+TURN_LEASE_SECONDS = 60.0
 DUPLICATE_WINDOW = timedelta(minutes=10)
 KOLKATA = ZoneInfo("Asia/Kolkata")
 YES_ANOTHER = re.compile(
@@ -548,13 +551,15 @@ class _Turn:
         assert row is not None
         return row["text_body"]
 
-    async def acquire_turn_lease(self, conversation_id: UUID, lease_seconds: float) -> None:
+    async def acquire_turn_lease(
+        self, conversation_id: UUID, lease_seconds: float, wait_seconds: float | None = None
+    ) -> None:
         """Serialise model turns per conversation with a durable lease taken in short transactions.
 
         Waits (polling, no connection held) while another job's lease is live; an expired lease from a crashed
         worker is taken over.
         """
-        deadline = time.monotonic() + lease_seconds + 5
+        deadline = time.monotonic() + (wait_seconds if wait_seconds is not None else lease_seconds) + 5
         while True:
             async with self.scope() as conn:
                 row = await fetch_one(
@@ -572,6 +577,23 @@ class _Turn:
                     "gemini", "Another note in this conversation is still being processed.", retryable=True
                 )
             await asyncio.sleep(TURN_LEASE_POLL_SECONDS)
+
+    async def renew_turn_lease(self, conversation_id: UUID, lease_seconds: float) -> None:
+        """Keep this turn's lease alive while the model and tools run; stops when cancelled."""
+        while True:
+            await asyncio.sleep(lease_seconds / 3)
+            try:
+                async with self.scope() as conn:
+                    await execute(
+                        conn,
+                        "UPDATE conversation SET turn_lease_until = now() + make_interval(secs => :secs) "
+                        "WHERE id = :id AND turn_lease_holder = :job",
+                        {"id": conversation_id, "job": self.turn_holder, "secs": lease_seconds},
+                    )
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # a missed renewal only shortens the lease; the turn itself continues
+                log.warning("turn lease renewal failed for conversation %s", conversation_id)
 
     async def release_turn_lease(self, conversation_id: UUID) -> None:
         async with self.scope() as conn:
@@ -660,8 +682,11 @@ class _Turn:
         scope.executor = executor
         snapshot = await build_snapshot(self.engine, actor, self.workspace_id, src["conversation_id"])
         turn = TurnInput(**{**turn.__dict__, "context": snapshot})
-        lease_seconds = self.settings.gemini_timeout_seconds + 30
-        await self.acquire_turn_lease(src["conversation_id"], lease_seconds)
+        # A live turn renews its lease, so waiting for one can take up to a full turn; a dead one expires quickly.
+        await self.acquire_turn_lease(
+            src["conversation_id"], TURN_LEASE_SECONDS, wait_seconds=self.settings.gemini_timeout_seconds + 30
+        )
+        renewer = asyncio.create_task(self.renew_turn_lease(src["conversation_id"], TURN_LEASE_SECONDS))
         try:
             # No transaction or connection is held while the model runs; tools open their own short ones.
             result = await providers.interpreter.interpret(turn, scope)
@@ -693,6 +718,9 @@ class _Turn:
                     model_reply = again.reply_text.strip()
                 result.raw = {**result.raw, "reply_problems": problems}
         finally:
+            renewer.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await renewer
             await self.release_turn_lease(src["conversation_id"])
         interpretation = {
             "reply": result.reply_text,
