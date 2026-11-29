@@ -1,5 +1,7 @@
 # TradeScribe
 
+**Live app:** https://tradescribe-4gw8.onrender.com (free hosting: the first visit after idle can take ~30–50 s to wake).
+
 TradeScribe is a mobile-first bookkeeping app for mandi commission agents, owners working with munims, and independent produce brokers. A verified user sets up a private business, records farmers and buyers, confirms lot arrivals and (in later slices) speaks sales in their own language, which become editable drafts that only post to the ledger after explicit confirmation. Money is kept in integer paise, every business's data is isolated with PostgreSQL row-level security, and WhatsApp is an optional second channel over the same business services.
 
 Owner: Team Dhwani.

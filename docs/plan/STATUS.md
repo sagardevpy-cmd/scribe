@@ -3,7 +3,7 @@
 Updated: 2026-11-29
 Branch: feat-scribe-system
 Repository bootstrap: b1d90d9
-Application implementation: slices 1–4 complete; slice 5 (deployment) next
+Application implementation: slices 1–5 complete; deployed at https://tradescribe-4gw8.onrender.com
 Planning documents: reviewed revision 1; see REVIEW.md for corrected scope/contract ambiguities. Installing this pack does not implement or test the application.
 
 | Slice | Implementation | Local verification | Live verification | Commit |
@@ -12,7 +12,7 @@ Planning documents: reviewed revision 1; see REVIEW.md for corrected scope/contr
 | 2 | Done | Pass (Linux 261 backend, 56 browser) | Sarvam saaras:v4 + Gemini 2.5 flash live pass; real-speaker matrix not run | see git log |
 | 3 | Done | Pass (golden fixture, PDFs in 6 scripts) | Live API golden flow pass | see git log |
 | 4 | Done | Pass (signed webhook fixtures, races, amendments) | WhatsApp live blocked: Meta credentials pending | see git log |
-| 5 | Not started | Not run | Not run | — |
+| 5 | Done | Release gate 9/9; browser 84/84 | Live on Render + Neon: smoke 12/12, golden and voice pass; WhatsApp inbound pending WABA subscription | see git log |
 
 ## Next action
 
