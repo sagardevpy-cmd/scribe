@@ -1,9 +1,9 @@
-import { PhoneAuth } from "../features/marketing/PhoneAuth";
+import { EmailAuth } from "../features/marketing/EmailAuth";
 
 export function Login() {
-  return <PhoneAuth mode="login" />;
+  return <EmailAuth mode="login" />;
 }
 
 export function Signup() {
-  return <PhoneAuth mode="signup" />;
+  return <EmailAuth mode="signup" />;
 }

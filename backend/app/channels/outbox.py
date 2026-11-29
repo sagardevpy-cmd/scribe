@@ -166,11 +166,15 @@ async def send_outbound(
         if row["state"] != "pending":
             return row["state"]
         if not settings.whatsapp_outbound_configured:
+            reason = (
+                "WhatsApp credentials not configured"
+                if settings.whatsapp_enabled
+                else "WhatsApp channel disabled (WHATSAPP_ENABLED=false)"
+            )
             await execute(
                 conn,
-                "UPDATE whatsapp_outbound SET state = 'disabled', updated_at = now(), "
-                "last_error = 'WhatsApp credentials not configured' WHERE id = :id",
-                {"id": out_id},
+                "UPDATE whatsapp_outbound SET state = 'disabled', updated_at = now(), last_error = :e WHERE id = :id",
+                {"id": out_id, "e": reason},
             )
             return "disabled"
         use_template = False

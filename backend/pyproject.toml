@@ -5,6 +5,7 @@ description = "TradeScribe API, worker and migrations"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "alembic==1.20.1",
+    "argon2-cffi==25.1.0",
     "fastapi==0.165.0",
     "google-adk==2.15.1",
     "google-genai==2.34.0",

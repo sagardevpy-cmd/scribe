@@ -82,8 +82,11 @@ def make_settings(tmp_path: Path, **overrides: Any) -> Settings:
         "database_url": APP_URL,
         "database_migration_url": MIGRATION_URL,
         "sms_otp_provider": "test",
+        # Most suites sign in through the OTP helper; tests of the D38 default pass phone_otp_enabled=False.
+        "phone_otp_enabled": True,
         "artifact_root": tmp_path / "artifacts",
         "frontend_dist": tmp_path / "no-frontend",
+        "whatsapp_enabled": True,
     }
     base.update(overrides)
     return Settings(**base)

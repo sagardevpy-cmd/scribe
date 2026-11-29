@@ -4,6 +4,7 @@ import { voiceApi, type ConversationEvent } from "../../api/voice";
 import { Alert, Card } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
 import { str } from "../../lib/payload";
+import { useWhatsAppEnabled } from "../../state/session";
 import { useWorkspace } from "../../state/workspace";
 
 const SHOWN = 40;
@@ -101,6 +102,7 @@ function EventRow({ ev }: { ev: ConversationEvent }) {
 }
 
 export function ConversationTimeline() {
+  const whatsappEnabled = useWhatsAppEnabled();
   const ws = useWorkspace();
   const conv = useQuery({
     queryKey: ["workspace", ws.workspaceId, "conversation", "current"],
@@ -121,7 +123,7 @@ export function ConversationTimeline() {
       <h2 id="conversation-title" className="text-lg font-bold">
         Conversation
       </h2>
-      <p className="text-sm text-stone-700">Everything you sent here and on WhatsApp, newest at the bottom.</p>
+      <p className="text-sm text-stone-700">Everything you sent{whatsappEnabled ? " here and on WhatsApp" : ""}, newest at the bottom.</p>
       {conv.isError ? <Alert tone="error">{conv.error.message}</Alert> : null}
       {events.isError ? <Alert tone="error">{events.error.message}</Alert> : null}
       {!conversationId && !conv.isPending ? <p className="mt-2 text-stone-700">Nothing yet. Record, type or try a sample above.</p> : null}

@@ -17,6 +17,9 @@ test("home page shows the product story, sections and both calls to action", asy
   await expect(page.getByText("Free during the pilot").first()).toBeVisible();
   await expect(page.getByText("Telugu, Tamil, Marathi, Punjabi and Bengali voice is being tested.").first()).toBeVisible();
   await expect(page.getByText("Illustration", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "WhatsApp channel — coming soon" })).toBeVisible();
+  await page.getByText("Does it work on WhatsApp?").click();
+  await expect(page.getByText("Not yet. A WhatsApp channel is coming soon; everything works in the website today.")).toBeVisible();
   await page.getByText("Can the AI save a sale without me?").click();
   await expect(page.getByText("The assistant only prepares a draft.")).toBeVisible();
   await expect(page.getByRole("contentinfo")).toContainText("Made by Team Dhwani");

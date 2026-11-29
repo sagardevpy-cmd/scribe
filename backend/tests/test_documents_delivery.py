@@ -31,7 +31,10 @@ def money_counts() -> dict[str, int]:
     return {t: superuser_sql(f"SELECT count(*) FROM {t}")[0][0] for t in NON_EVENT_TABLES}
 
 
-async def test_delivery_blocked_without_whatsapp_credentials(owner: ApiClient) -> None:
+async def test_delivery_blocked_without_whatsapp_credentials(owner: ApiClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        delivery, "get_settings", lambda: SimpleNamespace(whatsapp_enabled=True, whatsapp_outbound_configured=False)
+    )
     g = await golden_lot(owner)
     doc = await issue(owner, {"type": "lot_patti", "subject_id": g["lot"]["id"], "language": "en"})
     r = await owner.post(
@@ -48,7 +51,9 @@ async def test_delivery_blocked_without_whatsapp_credentials(owner: ApiClient) -
 
 
 async def test_delivery_confirm_queues_outbox_only(owner: ApiClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(delivery, "get_settings", lambda: SimpleNamespace(whatsapp_outbound_configured=True))
+    monkeypatch.setattr(
+        delivery, "get_settings", lambda: SimpleNamespace(whatsapp_enabled=True, whatsapp_outbound_configured=True)
+    )
     g = await golden_lot(owner)
     doc = await issue(owner, {"type": "lot_patti", "subject_id": g["lot"]["id"], "language": "hi"})
     before = money_counts()
@@ -176,7 +181,9 @@ async def test_delivery_sends_canonical_pdf_as_whatsapp_document(
     from app.channels.outbox import send_outbound
     from tests.conftest import make_settings
 
-    monkeypatch.setattr(delivery, "get_settings", lambda: SimpleNamespace(whatsapp_outbound_configured=True))
+    monkeypatch.setattr(
+        delivery, "get_settings", lambda: SimpleNamespace(whatsapp_enabled=True, whatsapp_outbound_configured=True)
+    )
     creds = {"whatsapp_access_token": SecretStr("test-token"), "whatsapp_phone_number_id": "123456"}
     settings = make_settings(tmp_path, **creds)
     configured = app_factory(**creds)

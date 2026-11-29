@@ -1,5 +1,4 @@
-import { execSync } from "node:child_process";
-import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 export async function apiCall<T>(page: Page, method: string, path: string, workspaceId: string | null, body?: unknown): Promise<{ status: number; body: T }> {
   return page.evaluate(
@@ -59,25 +58,4 @@ export async function createOpenLot(page: Page, workspaceId: string, suffix: str
   const l = lot.receipt?.result?.lot;
   expect(l?.id).toBeTruthy();
   return { lotId: l!.id, lotRef: l!.short_ref };
-}
-
-const otpCommand = process.env.E2E_OTP_FROM_LOG_CMD;
-export const canLoginWithOtp = Boolean(otpCommand);
-
-export async function loginWithOtp(request: APIRequestContext, phoneE164: string): Promise<void> {
-  const config = await request.get("/api/config");
-  const csrf = config.headersArray().find((h) => h.name.toLowerCase() === "set-cookie" && h.value.startsWith("ts_csrf="))?.value.split(";")[0]?.split("=")[1];
-  const headers: Record<string, string> = csrf ? { "X-CSRF-Token": decodeURIComponent(csrf) } : {};
-  const ch = await request.post("/api/auth/otp/request", { data: { phone: phoneE164 }, headers });
-  expect(ch.status()).toBeLessThan(300);
-  const { challenge_id } = (await ch.json()) as { challenge_id: string };
-  let code = "";
-  for (let i = 0; i < 10 && !code; i += 1) {
-    const out = execSync(otpCommand!, { encoding: "utf8", env: { ...process.env, E2E_PHONE: phoneE164 } });
-    code = [...out.matchAll(/\b(\d{6})\b/g)].at(-1)?.[1] ?? "";
-    if (!code) await new Promise((r) => setTimeout(r, 500));
-  }
-  expect(code).toMatch(/^\d{6}$/);
-  const v = await request.post("/api/auth/otp/verify", { data: { challenge_id, code }, headers });
-  expect(v.status()).toBeLessThan(300);
 }

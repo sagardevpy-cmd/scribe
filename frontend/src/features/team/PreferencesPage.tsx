@@ -5,6 +5,7 @@ import { s4api, s4keys, type Preferences } from "../../api/s4";
 import type { Language } from "../../api/types";
 import { Alert, Button, Card, ChoiceGroup, Loading, PageTitle, SelectField } from "../../components/ui";
 import { LANGUAGES } from "../../lib/onboarding";
+import { useWhatsAppEnabled } from "../../state/session";
 import { useWorkspace } from "../../state/workspace";
 import { errorText } from "../dayclose/errors";
 
@@ -32,11 +33,13 @@ function PreferencesForm({ initial }: { initial: Preferences }) {
   const queryClient = useQueryClient();
   const [language, setLanguage] = useState<string>(initial.preferred_language ?? "");
   const [whatsapp, setWhatsapp] = useState<"on" | "off">(initial.notify_whatsapp ? "on" : "off");
+  const whatsappEnabled = useWhatsAppEnabled();
+  const showWhatsapp = whatsappEnabled && initial.whatsapp_available !== false;
   const save = useMutation({
     mutationFn: () =>
       s4api.updatePreferences({
         preferred_language: (language || null) as Language | null,
-        notify_whatsapp: whatsapp === "on",
+        ...(showWhatsapp ? { notify_whatsapp: whatsapp === "on" } : {}),
       }),
     onSuccess: async (data) => {
       queryClient.setQueryData(s4keys.preferences, data);
@@ -61,6 +64,7 @@ function PreferencesForm({ initial }: { initial: Preferences }) {
             placeholder="Use the business language"
             options={LANGUAGES.map((l) => ({ value: l.code, label: `${l.native} (${l.label})` }))}
           />
+          {showWhatsapp ? (
           <ChoiceGroup
             name="notify-whatsapp"
             legend="Also send my alerts on WhatsApp?"
@@ -72,6 +76,7 @@ function PreferencesForm({ initial }: { initial: Preferences }) {
               { value: "on", label: "Yes, also on WhatsApp" },
             ]}
           />
+          ) : null}
           <div aria-live="polite">
             {save.isSuccess ? <Alert tone="success">Preferences saved.</Alert> : null}
             {save.error ? <Alert tone="error">{errorText(save.error)}</Alert> : null}

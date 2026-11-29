@@ -57,7 +57,9 @@ def channel_actor(user_id: str) -> Actor:
 
 
 async def queued_document(owner: ApiClient, monkeypatch: pytest.MonkeyPatch) -> tuple[dict, UUID, dict]:
-    monkeypatch.setattr(delivery, "get_settings", lambda: SimpleNamespace(whatsapp_outbound_configured=True))
+    monkeypatch.setattr(
+        delivery, "get_settings", lambda: SimpleNamespace(whatsapp_enabled=True, whatsapp_outbound_configured=True)
+    )
     g = await golden_lot(owner)
     doc = await issue(owner, {"type": "lot_patti", "subject_id": g["lot"]["id"], "language": "hi"})
     r = await owner.post(f"/api/documents/{doc['id']}/delivery-drafts", {"destination_phone": "+919812300001"})

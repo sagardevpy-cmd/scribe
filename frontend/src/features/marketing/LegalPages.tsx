@@ -62,8 +62,8 @@ export function PrivacyPage() {
       <Block title="What we collect">
         <ul className="list-disc space-y-2 pl-6">
           <li>
-            Your mobile number, to verify you with a one-time SMS code and to recognise your account. Sign-in codes are sent through{" "}
-            <strong>Twilio Verify</strong>, which receives your phone number for that purpose.
+            Your email address and an optional name, to recognise your account and let you log in. Your password is stored only as a secure
+            one-way hash: we never store or see the password itself. We do not send you marketing email.
           </li>
           <li>Your business records: business name, farmers and buyers you add, lots, sales, payments, settlements and statements.</li>
           <li>
@@ -79,10 +79,11 @@ export function PrivacyPage() {
           TradeScribe, and nothing changes your books until you confirm the preview.
         </p>
       </Block>
-      <Block title="WhatsApp (only if you link it)">
+      <Block title="WhatsApp (coming soon)">
         <p>
-          WhatsApp is optional. If you link it, messages you send to TradeScribe on WhatsApp, and statements you choose to send to a farmer, pass
-          through <strong>Meta&apos;s WhatsApp Business Platform</strong>.
+          WhatsApp is not switched on yet; everything works in the website today. If a WhatsApp channel is enabled in future and you choose to
+          link it, messages you send to TradeScribe on WhatsApp would pass through <strong>Meta&apos;s WhatsApp Business Platform</strong>. We
+          will update this page before that happens.
         </p>
       </Block>
       <Block title="Where it is stored">
@@ -95,7 +96,7 @@ export function PrivacyPage() {
       <Block title="What we do not do">
         <ul className="list-disc space-y-2 pl-6">
           <li>We do not sell your data or share it for advertising.</li>
-          <li>We do not message your farmers or buyers unless you explicitly send them a statement.</li>
+          <li>We do not message your farmers or buyers.</li>
           <li>We do not move money. TradeScribe records payments; it does not make them.</li>
         </ul>
       </Block>
@@ -134,7 +135,7 @@ export function TermsPage() {
       </Block>
       <Block title="Accounts and staff">
         <p>
-          Keep your phone secure. Owners decide who joins their business and with which role, and can remove access at any time. Do not
+          Keep your password private and do not share your login. Owners decide who joins their business and with which role, and can remove access at any time. Do not
           enter records for a business you are not authorised to keep books for.
         </p>
       </Block>
@@ -162,9 +163,15 @@ export function ContactPage() {
           For a copy of your data, account deletion or any privacy question, <PrivacyContact />.
         </p>
       </Block>
+      <Block title="Forgot your password?">
+        <p>
+          We cannot send password-reset emails yet. To get back into your account, <PrivacyContact /> from the email address you signed up
+          with, and we will help you reset it after checking it is you.
+        </p>
+      </Block>
       <Block title="General feedback and ideas">
         <p>
-          Open an issue on our <IssuesLink>GitHub issues page</IssuesLink>. It is public, so please do not include phone numbers, farmer names
+          Open an issue on our <IssuesLink>GitHub issues page</IssuesLink>. It is public, so please do not include email addresses, phone numbers, farmer names
           or amounts from your books.
         </p>
         <p>

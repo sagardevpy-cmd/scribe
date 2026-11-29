@@ -8,7 +8,7 @@ import {
   useParams,
 } from "react-router";
 import { api, queryKeys } from "../../api/endpoints";
-import type { Me } from "../../api/types";
+import { accountLabel, type Me } from "../../api/types";
 import { Icon, type IconName } from "../../components/app/icons";
 import { Logo } from "../../components/Logo";
 import { PublicShell } from "../../components/PublicShell";
@@ -235,7 +235,7 @@ function Sidebar({ ctx }: { ctx: WorkspaceContextValue }) {
         </nav>
         <div className="border-t border-line px-5 py-4 text-sm">
           <p className="font-semibold text-stone-900">
-            {ctx.me.user.is_sample ? "Sample user" : ctx.me.user.phone_masked}
+            {ctx.me.user.is_sample ? "Sample user" : accountLabel(ctx.me.user)}
           </p>
           <p className="text-stone-600">{role}</p>
         </div>

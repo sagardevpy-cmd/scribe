@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { whatsappEnabled } from "./auth-helpers";
 import { expectNoHorizontalOverflow, openSample } from "./helpers";
 
 async function expectNoViolations(page: Page, label: string) {
@@ -17,15 +18,19 @@ test("notifications inbox renders with a nav entry", async ({ page }) => {
   await expect(page.getByTestId("inbox-empty").or(page.getByTestId("inbox-list"))).toBeVisible();
 });
 
-test("WhatsApp linking shows an honest unconfigured state when the server has no WhatsApp", async ({ page, request }) => {
-  const config = (await (await request.get("/api/config")).json()) as { providers: { whatsapp: { configured: boolean } } };
+test("WhatsApp is hidden when the server has it switched off: no menu entry, /whatsapp goes to Settings", async ({ page, request }) => {
+  test.skip(await whatsappEnabled(request), "WhatsApp is enabled on this server");
   const ws = await openSample(page);
+  await page.goto(`/w/${ws}/more`);
+  await expect(page.getByRole("heading", { name: "More", level: 1 })).toBeVisible();
+  await expect(page.getByText("Connect WhatsApp")).toHaveCount(0);
   await page.goto(`/w/${ws}/whatsapp`);
-  await expect(page.getByRole("heading", { name: "Connect WhatsApp", level: 1 })).toBeVisible();
-  if (!config.providers.whatsapp.configured) {
-    await expect(page.getByText("Not available in the sample").or(page.getByTestId("whatsapp-unconfigured"))).toBeVisible();
-  }
+  await page.waitForURL(new RegExp(`/w/${ws}/settings$`));
+  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
   await expect(page.getByTestId("link-code")).toHaveCount(0);
+  await page.goto(`/w/${ws}/preferences`);
+  await expect(page.getByRole("heading", { name: "My preferences", level: 1 })).toBeVisible();
+  await expect(page.getByText(/WhatsApp/)).toHaveCount(0);
 });
 
 test("slice 4 screens have no axe violations and no horizontal overflow", async ({ page }) => {
@@ -33,7 +38,6 @@ test("slice 4 screens have no axe violations and no horizontal overflow", async 
   for (const [path, label] of [
     ["day-close", "day close"],
     ["inbox", "inbox"],
-    ["whatsapp", "whatsapp"],
     ["preferences", "preferences"],
     ["offline", "offline queue"],
     ["team", "team"],

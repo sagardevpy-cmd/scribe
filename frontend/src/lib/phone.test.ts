@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOtpCode, normalisePhone } from "./phone";
+import { normalisePhone } from "./phone";
 
 describe("normalisePhone", () => {
   it("builds +91 numbers from 10 digits", () => {
@@ -18,13 +18,5 @@ describe("normalisePhone", () => {
   it("accepts other country codes", () => {
     expect(normalisePhone("+44", "7700900123")).toEqual({ ok: true, e164: "+447700900123" });
     expect(normalisePhone("x", "7700900123").ok).toBe(false);
-  });
-});
-
-describe("isOtpCode", () => {
-  it("requires exactly six digits", () => {
-    expect(isOtpCode("123456")).toBe(true);
-    expect(isOtpCode("12345")).toBe(false);
-    expect(isOtpCode("12345a")).toBe(false);
   });
 });

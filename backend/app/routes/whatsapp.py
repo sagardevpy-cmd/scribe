@@ -11,11 +11,21 @@ from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from app.channels import service
 from app.channels import whatsapp as wa
 from app.deps import ActorDep, EngineDep, SettingsDep
-from app.errors import envelope
+from app.errors import AppError, envelope
 
 log = logging.getLogger("app.webhooks.whatsapp")
 
 router = APIRouter()
+
+
+def _disabled() -> JSONResponse:
+    return JSONResponse(envelope("not_found", "Not found."), status_code=404)
+
+
+def _require_enabled(settings: SettingsDep) -> None:
+    # D39: with WHATSAPP_ENABLED off the channel API does not exist, whatever credentials are present.
+    if not settings.whatsapp_enabled:
+        raise AppError(404, "whatsapp_disabled", "WhatsApp is not available on this service.")
 
 
 @router.get("/webhooks/whatsapp")
@@ -25,6 +35,8 @@ async def verify(
     token: str | None = Query(None, alias="hub.verify_token"),
     challenge: str | None = Query(None, alias="hub.challenge", max_length=200),
 ) -> Response:
+    if not settings.whatsapp_enabled:
+        return _disabled()
     expected = settings.whatsapp_verify_token.get_secret_value()
     if not expected:
         return JSONResponse(envelope("not_found", "Not found."), status_code=404)
@@ -41,6 +53,8 @@ async def verify(
 
 @router.post("/webhooks/whatsapp")
 async def receive(request: Request, engine: EngineDep, settings: SettingsDep) -> Response:
+    if not settings.whatsapp_enabled:
+        return _disabled()
     if not settings.whatsapp_inbound_configured:
         return JSONResponse(envelope("not_configured", "WhatsApp channel is not configured."), status_code=503)
     declared = request.headers.get("content-length")
@@ -70,14 +84,17 @@ async def receive(request: Request, engine: EngineDep, settings: SettingsDep) ->
 
 @router.post("/api/link-challenges", status_code=201)
 async def link_challenge(engine: EngineDep, settings: SettingsDep, actor: ActorDep) -> dict[str, Any]:
+    _require_enabled(settings)
     return await service.create_link_challenge(engine, settings, actor)
 
 
 @router.get("/api/channel-identities")
-async def channel_identities(engine: EngineDep, actor: ActorDep) -> dict[str, Any]:
+async def channel_identities(engine: EngineDep, settings: SettingsDep, actor: ActorDep) -> dict[str, Any]:
+    _require_enabled(settings)
     return await service.list_channel_identities(engine, actor)
 
 
 @router.post("/api/channel-identities/whatsapp/unlink")
-async def unlink(engine: EngineDep, actor: ActorDep) -> dict[str, Any]:
+async def unlink(engine: EngineDep, settings: SettingsDep, actor: ActorDep) -> dict[str, Any]:
+    _require_enabled(settings)
     return await service.unlink_whatsapp(engine, actor)

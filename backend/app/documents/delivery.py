@@ -1,7 +1,8 @@
 """Optional farmer document delivery (D34) as a `document_delivery` draft. Confirmation only queues a WhatsApp
 outbox request carrying the canonical PDF rendering (document message with a text caption; a text summary only when
 no rendering exists); it posts no journal, stock or money.
-Without WhatsApp credentials the draft stays blocked with reason `not_configured` (no simulated send)."""
+With WHATSAPP_ENABLED off (D39) the draft stays blocked with reason `whatsapp_disabled`; without credentials,
+`not_configured`. Neither path writes an outbox row or simulates a send."""
 
 from __future__ import annotations
 
@@ -121,7 +122,12 @@ class DocumentDelivery(DraftKind):
         missing: list[str] = []
         warnings: list[str] = []
         blocked_reason = None
-        if not get_settings().whatsapp_outbound_configured:
+        settings = get_settings()
+        if not settings.whatsapp_enabled:
+            blocked_reason = "whatsapp_disabled"
+            missing.append("whatsapp_disabled")
+            warnings.append("WhatsApp delivery is switched off for this service. Download or print the PDF instead.")
+        elif not settings.whatsapp_outbound_configured:
             blocked_reason = "not_configured"
             missing.append("whatsapp_not_configured")
             warnings.append(

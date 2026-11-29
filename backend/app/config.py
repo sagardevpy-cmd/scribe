@@ -53,6 +53,11 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("sample_session_rate_limit_per_hour", "sample_ip_hourly_limit"),
     )
     session_ttl_days: int = 30
+    # D38: phone SMS OTP is off until an SMS provider can reach arbitrary numbers; email + password is the default.
+    phone_otp_enabled: bool = False
+    login_failure_limit: int = Field(default=10, gt=0)
+    login_failure_window_minutes: int = Field(default=15, gt=0)
+    signup_ip_hourly_limit: int = Field(default=20, gt=0)
 
     gemini_api_key: SecretStr = SecretStr("")
     sarvam_api_key: SecretStr = SecretStr("")
@@ -61,6 +66,8 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-2.5-flash"
     gemini_timeout_seconds: float = Field(default=60.0, gt=0)
     ffmpeg_path: str = ""
+    # D39: master switch for the WhatsApp channel; credentials alone never turn it on.
+    whatsapp_enabled: bool = False
     whatsapp_access_token: SecretStr = SecretStr("")
     whatsapp_phone_number_id: str = ""
     whatsapp_app_secret: SecretStr = SecretStr("")
@@ -114,11 +121,15 @@ class Settings(BaseSettings):
 
     @property
     def whatsapp_inbound_configured(self) -> bool:
-        return bool(self.whatsapp_app_secret.get_secret_value() and self.whatsapp_phone_number_id)
+        return self.whatsapp_enabled and bool(
+            self.whatsapp_app_secret.get_secret_value() and self.whatsapp_phone_number_id
+        )
 
     @property
     def whatsapp_outbound_configured(self) -> bool:
-        return bool(self.whatsapp_access_token.get_secret_value() and self.whatsapp_phone_number_id)
+        return self.whatsapp_enabled and bool(
+            self.whatsapp_access_token.get_secret_value() and self.whatsapp_phone_number_id
+        )
 
     def otp_hmac_key(self) -> bytes:
         if self.otp_hmac_secret is not None and self.otp_hmac_secret.get_secret_value():

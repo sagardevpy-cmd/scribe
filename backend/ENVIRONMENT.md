@@ -28,7 +28,8 @@ the app refuses to start unless `APP_SECRET` is set to a non-default value of at
 | `SESSION_TTL_DAYS` | `30` | Web session lifetime. |
 | `GEMINI_API_KEY` | *(empty)* | Slice 1: only feeds `/api/config` `providers.model.configured`. |
 | `SARVAM_API_KEY` | *(empty)* | Slice 1: only feeds `providers.speech.configured`. |
-| `WHATSAPP_ACCESS_TOKEN` | *(empty)* | Slice 1: with `WHATSAPP_PHONE_NUMBER_ID`, feeds `providers.whatsapp.configured`. |
+| `WHATSAPP_ENABLED` | `false` | D39 master switch for the WhatsApp channel. While `false`, credentials are ignored: `/api/config` reports `providers.whatsapp = {enabled: false, configured: false}`; `GET`/`POST /webhooks/whatsapp`, `POST /api/link-challenges`, `GET /api/channel-identities` and `POST /api/channel-identities/whatsapp/unlink` return 404 (webhooks `not_found`, the signed-in routes `whatsapp_disabled`); document delivery drafts stay blocked with `blocked_reason: whatsapp_disabled` and write no outbox row; the worker marks any leftover outbox row `disabled` and never sends it; `/api/preferences` returns `whatsapp_available: false`, reports `notify_whatsapp: false` and ignores changes to it. Set `true` only once the WhatsApp Business Account exists. |
+| `WHATSAPP_ACCESS_TOKEN` | *(empty)* | With `WHATSAPP_PHONE_NUMBER_ID` and `WHATSAPP_ENABLED=true`, feeds `providers.whatsapp.configured` and outbound sends. |
 | `WHATSAPP_PHONE_NUMBER_ID` | *(empty)* | As above. |
 | `WHATSAPP_APP_SECRET` | *(empty)* | Placeholder for slice 4 webhook signatures. |
 | `WHATSAPP_VERIFY_TOKEN` | *(empty)* | Placeholder for slice 4 webhook verification. |
@@ -95,6 +96,7 @@ Empty values are ignored (the default applies), so a copied `.env.example` with 
 | `GEMINI_MODEL` | `gemini-2.5-flash` |
 | `GEMINI_TIMEOUT_SECONDS` | `60.0` |
 | `FFMPEG_PATH` | `(empty)` |
+| `WHATSAPP_ENABLED` | `False` |
 | `WHATSAPP_ACCESS_TOKEN` | `(development placeholder; required in production)` |
 | `WHATSAPP_PHONE_NUMBER_ID` | `(empty)` |
 | `WHATSAPP_APP_SECRET` | `(development placeholder; required in production)` |

@@ -78,6 +78,7 @@ export interface Preferences {
   preferred_language: Language | null;
   notify_in_app?: boolean;
   notify_whatsapp?: boolean;
+  whatsapp_available?: boolean;
 }
 
 export interface LinkChallenge {

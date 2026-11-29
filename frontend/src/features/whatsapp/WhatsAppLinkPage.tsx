@@ -1,10 +1,11 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { Navigate } from "react-router";
 import { isApiError } from "../../api/client";
 import { s4api, s4keys, type LinkChallenge } from "../../api/s4";
 import { Alert, Button, Card, Loading, PageTitle } from "../../components/ui";
 import { formatTime, minutesUntil } from "../../lib/format";
-import { useConfig } from "../../state/session";
+import { useConfig, whatsappEnabledIn } from "../../state/session";
 import { useWorkspace } from "../../state/workspace";
 import { errorText } from "../dayclose/errors";
 
@@ -18,6 +19,14 @@ function useNow(intervalMs = 15_000) {
 }
 
 export function WhatsAppLinkPage() {
+  const ws = useWorkspace();
+  const config = useConfig();
+  if (config.isPending) return <Loading />;
+  if (!whatsappEnabledIn(config.data)) return <Navigate to={ws.path("settings")} replace />;
+  return <WhatsAppLink />;
+}
+
+function WhatsAppLink() {
   const ws = useWorkspace();
   const config = useConfig();
   const [challenge, setChallenge] = useState<LinkChallenge | null>(null);
@@ -41,7 +50,7 @@ export function WhatsAppLinkPage() {
   });
   if (config.isPending) return <Loading />;
   const linked = (identities.data?.items ?? []).filter((i) => i.channel === "whatsapp");
-  const configured = config.data?.providers.whatsapp.configured === true && !notConfigured;
+  const configured = config.data?.providers.whatsapp?.configured === true && !notConfigured;
   const expired = challenge ? minutesUntil(challenge.expires_at, now) < 0 : false;
 
   return (
