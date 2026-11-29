@@ -26,7 +26,8 @@ if [ "${E2E_STACK:-0}" = "1" ]; then
   WORK="$(mktemp -d "${TMPDIR:-/tmp}/scribe-e2e.XXXXXX")"
   stack() {
     isolated_compose "$WORK/src" "$PROJECT" "SCRIBE_IMAGE=$IMAGE" "APP_PORT=$PORT" \
-      "SMS_OTP_PROVIDER=log" "APP_BASE_URL=http://localhost:$PORT" -- "$@"
+      "SMS_OTP_PROVIDER=log" "APP_BASE_URL=http://localhost:$PORT" \
+      "SAMPLE_SESSION_RATE_LIMIT_PER_HOUR=1000" -- "$@"
   }
   teardown() {
     local rc=$?

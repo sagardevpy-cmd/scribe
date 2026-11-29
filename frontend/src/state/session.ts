@@ -5,6 +5,7 @@ import { isApiError } from "../api/client";
 import { api, queryKeys } from "../api/endpoints";
 import type { Me } from "../api/types";
 import { clearScopedState, lastWorkspace } from "../lib/storage";
+import { clearOfflineQueue } from "../features/offline/queue";
 
 export function useConfig() {
   return useQuery({ queryKey: queryKeys.config, queryFn: api.config, staleTime: 60_000 });
@@ -44,6 +45,7 @@ export function useSignOut() {
     await queryClient.cancelQueries();
     queryClient.clear();
     clearScopedState();
+    await clearOfflineQueue().catch(() => undefined);
     queryClient.setQueryData(queryKeys.me, null);
     await navigate("/", { replace: true });
   }, [navigate, queryClient]);

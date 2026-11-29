@@ -5,6 +5,8 @@ import { formatQuantity } from "../../lib/decimal";
 import { formatDateTime } from "../../lib/format";
 import { useLot } from "../../state/queries";
 import { useWorkspace } from "../../state/workspace";
+import { LotMoneyActions } from "../../features/settlement/LotMoneyActions";
+import { LotDispositionActions } from "../../features/lots-disposition/LotDispositionActions";
 
 export function LotDetail() {
   const { lotId = "" } = useParams();
@@ -54,6 +56,17 @@ export function LotDetail() {
         </LinkButton>
       ) : null}
 
+      <LotMoneyActions lot={l} />
+
+      {l.status !== "closed" && l.status !== "intake_pending" ? (
+        <section aria-labelledby="disposition-title" className="mt-4">
+          <h2 id="disposition-title" className="mb-2 text-lg font-bold">
+            What happens to the remaining stock?
+          </h2>
+          <LotDispositionActions lotId={l.id} lotRef={l.short_ref} unit={l.unit} available={l.available_quantity} status={l.status} />
+        </section>
+      ) : null}
+
       <Card className="mt-4" labelledBy="arrivals-title">
         <h2 id="arrivals-title" className="text-lg font-bold">
           Deliveries
@@ -68,6 +81,11 @@ export function LotDetail() {
                   <span className="font-semibold">Delivery {i + 1}</span>
                   <span className="block text-sm text-stone-600">
                     {formatDateTime(a.confirmed_at)} · receipt {a.receipt_ref}
+                    {ws.can("amend_finalised") ? (
+                      <Link to={ws.path(`amend/arrival/${a.id}`)} className="flex min-h-11 w-fit items-center text-base font-semibold text-brand-900 underline underline-offset-4">
+                        Correct this
+                      </Link>
+                    ) : null}
                   </span>
                 </span>
                 <span className="tabular text-lg font-semibold">{formatQuantity(a.quantity, l.unit)}</span>

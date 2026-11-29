@@ -118,3 +118,42 @@ Agents may read anything and must not edit outside their paths. Request cross-pa
 
 ## Acceptance tests owned in slice 1
 S1-01…S1-11 from 01-foundation.md. Backend: S1-02…S1-10 against real PostgreSQL using `scribe_app` for runtime assertions (no SQLite). Frontend/Playwright: S1-11 plus journeys 1–5 against the built app and real PostgreSQL. Infra: S1-01 fresh no-`.env` start and CI wiring.
+
+## Draft kind registry (fixed for slices 2–4)
+
+| kind | Owner | Route |
+|---|---|---|
+| `party_create`, `lot_intake`, `lot_arrival`, `opening_balance` | slice 1 | existing |
+| `sale` | s3-accounting | `POST /api/sales/drafts` |
+| `collection` | s3-accounting | `POST /api/collections/drafts` |
+| `payout` | s3-accounting | `POST /api/payouts/drafts` |
+| `advance` | s3-accounting | `POST /api/advances/drafts` |
+| `cost_payment` | s3-accounting | `POST /api/cost-payments/drafts` |
+| `settlement` | s3-accounting | `POST /api/settlements/drafts` |
+| `lot_return` | s3-accounting | `POST /api/lots/{id}/returns/drafts` |
+| `lot_carry` | s4-channels | `POST /api/lots/{id}/carry/drafts` |
+| `lot_close` | s4-channels | `POST /api/lots/{id}/close/drafts` |
+| `day_close` | s4-channels | `POST /api/day-close/drafts` |
+| `amendment` | s4-channels | `POST /api/amendments/drafts` |
+| `party_merge` | s4-channels | `POST /api/parties/merge-drafts` |
+| `document_delivery` | s3-docs (optional) | `POST /api/documents/{id}/delivery-drafts` |
+
+Frontend `DraftKind` union in `frontend/src/api/types.ts` is owned by s23-frontend and lists all of these. Voice intake types (`state`, `draft_ids`, structured `error`) live only in `frontend/src/api/voice.ts`; other features import them.
+
+## Additional routes added during slices 2–4 (inventory addendum)
+
+`GET /api/business-days/current`, `GET /api/business-days`, `GET /api/business-days/{date}`; `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all`; `GET /api/preferences`; `GET /api/channel-identities`, `POST /api/channel-identities/whatsapp/unlink`; `GET /api/conversations/current`; `GET /api/messages/samples`; `GET /api/documents`; `GET /api/party-merges`; `GET /api/parties/{id}/canonical`; `GET /api/sales/{id}`; `GET /api/parties/{id}`. Exports use `GET /api/exports/{export}.csv?from=&to=`.
+
+## Stable error codes added
+
+401 `invalid_signature` (webhook), 400 `rejected` (webhook payload), 413 `payload_too_large` (webhook), 503 `not_configured` / `whatsapp_not_configured`, 413 `audio_too_large`, 415 `unsupported_audio`, 409 `idempotency_conflict`, 409 `idempotency_key_reused`, 409 `last_owner`, 409 `day_closed`; asynchronous job error/state codes `too_long` / `audio_too_long`, `provider_unavailable`.
+
+## Late additions (final audit reconciliation)
+
+- Error codes: 422 `party_merged` (`details.fields`, `details.canonical_party_ids`); 409 `already_merged`, `merge_cycle`, `already_amended`, `already_reversed`, `amendment_exceeds_balance`, `reversal_blocked`, `already_carried`, `nothing_to_carry`, `lot_not_open`/`lot_*` disposition codes, `day_already_closed`, `document_not_rendered`; allocation/party-credit changes at confirm return 409 `preview_changed` with a refreshed draft.
+- `GET /api/parties?include_merged=true`; `GET /api/parties/{id}/balances` adds `merged_sources` and `aggregated_balances` (D36).
+- `GET /api/jobs/{id}` adds `reply`: server-generated assistant text ("Draft ready (not saved yet) …" or the clarification question); clients show it verbatim and never compose a "saved" message from intake state.
+- Draft kinds with `ECONOMIC = False` (only `document_delivery`) may confirm after day close; they never post journals or stock.
+- `GET /api/documents/{id}/pdf` (authenticated download). `POST /api/documents/{id}/read-out` is not implemented (TTS disabled, D34).
+- `POST /api/unit-conversions` (owner-only explicit conversion record; POL-07/D18).
+- Runtime: the image starts `python -m app.release.serve` (migrations when RUN_MIGRATIONS_ON_START, uvicorn on `${PORT:-8000}`); ARTIFACT_BACKEND is `local` or `postgres` (R2 not implemented, D35).

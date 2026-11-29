@@ -10,6 +10,7 @@ import { todayInKolkata } from "../../lib/format";
 import { rupeesToPaise } from "../../lib/money";
 import { useParty } from "../../state/queries";
 import { useWorkspace } from "../../state/workspace";
+import { MergedPartyNotice } from "../../features/sales/MergedPartyNotice";
 
 type Errors = Partial<Record<"kind" | "amount" | "effective_date" | "source_note", string>>;
 
@@ -99,6 +100,7 @@ export function OpeningBalanceNew() {
           maxLength={300}
         />
         {create.error && !isApiError(create.error, "validation_failed") ? <Alert tone="error">{create.error.message}</Alert> : null}
+        <MergedPartyNotice error={create.error} />
         <Button type="submit" block loading={create.isPending} loadingText="Preparing preview…">
           Preview
         </Button>

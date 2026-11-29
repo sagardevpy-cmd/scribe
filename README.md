@@ -98,6 +98,25 @@ docker compose down -v
 
 Only run it when you intend to wipe local data. It is never part of routine verification; the verification scripts use disposable projects instead.
 
+## Deployment (Render free + Neon)
+
+The hosted route is one free Render web service built from the root `Dockerfile`, with Neon PostgreSQL (D35).
+Render free has no background worker and no durable disk, so the blueprint sets:
+
+- `RUN_WORKER_IN_PROCESS=true`: the durable job loop runs inside the web process. Jobs live in PostgreSQL, so work
+  queued while the service sleeps resumes on the next start.
+- `ARTIFACT_BACKEND=postgres`: private audio and PDFs are stored in the RLS-scoped `artifact_blob` table, 16 MB max each.
+- `RUN_MIGRATIONS_ON_START=true`: `python -m app.migrate` runs (advisory-locked) before uvicorn starts. The server
+  listens on `$PORT`, or on 8000 when `PORT` is unset. Docker Compose behaves as before.
+
+Steps: create the Neon roles, deploy `render.yaml` as a Blueprint, fill in the `sync: false` secrets, then run
+`scripts/smoke-hosted.sh https://<service>.onrender.com`. The full procedure covers secrets, backup/restore
+(`scripts/backup.sh`, `scripts/restore.sh`), rollback and the limits of the free tier. It is in
+[docs/operations/RUNBOOK.md](docs/operations/RUNBOOK.md).
+
+`scripts/release-gate.sh` runs the whole release check: the backend Linux suite, ruff, frontend
+typecheck/lint/test/build, a fresh-start check and a secret scan.
+
 ## Architecture
 
 - **One image, three roles.** The same image runs `app` (FastAPI on port 8000 serving `/api/**`, `/webhooks/**` and the built React SPA), `worker` (`python -m app.worker`: durable jobs and outbox, `FOR UPDATE SKIP LOCKED`, heartbeat) and `migrate` (`python -m app.migrate`: advisory-locked Alembic upgrade and role grants, run once before app and worker start).

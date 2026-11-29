@@ -46,11 +46,18 @@ async def list_parties(
     workspace_id: WorkspaceDep,
     q: str | None = Query(None, max_length=120),
     role: str | None = Query(None),
+    include_merged: bool = Query(False),
 ) -> dict:
     if role is not None and role not in ROLES:
         raise validation({"role": "Use farmer or buyer."})
     async with workspace_transaction(engine, actor, workspace_id) as (conn, _):
-        return {"items": await search_parties(conn, q, role)}
+        items = await search_parties(conn, q, role)
+        if not include_merged:
+            from app.dayclose.merge import merged_away_ids
+
+            hidden = await merged_away_ids(conn)
+            items = [p for p in items if p["id"] not in hidden]
+        return {"items": items}
 
 
 @router.post("/parties/drafts", status_code=201)
@@ -75,7 +82,9 @@ async def get_balances(party_id: str, engine: EngineDep, actor: ActorDep, worksp
     async with workspace_transaction(engine, actor, workspace_id) as (conn, _):
         if await load_party(conn, pid) is None:
             raise not_found("Party")
-        return await party_balances(conn, pid)
+        from app.dayclose.merge import with_merged_balances
+
+        return await with_merged_balances(conn, pid, await party_balances(conn, pid))
 
 
 @router.post("/lots/drafts", status_code=201)
@@ -156,4 +165,6 @@ async def opening_none(
             pid,
             after={"opening_status": "known", "amount_paise": "0"},
         )
-        return await party_balances(conn, pid)
+        from app.dayclose.merge import with_merged_balances
+
+        return await with_merged_balances(conn, pid, await party_balances(conn, pid))

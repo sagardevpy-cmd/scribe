@@ -1,0 +1,176 @@
+import { ApiError, apiRequest, parseErrorBody, readCookie } from "./client";
+import type { Timestamp, UUID } from "./types";
+
+export type JobState =
+  | "received"
+  | "processing"
+  | "retry_scheduled"
+  | "awaiting_confirmation"
+  | "clarification"
+  | "too_long"
+  | "rejected"
+  | "failed"
+  | (string & {});
+
+export type JobStage = "received" | "media_ready" | "transcribed" | "interpreted" | "drafted" | "clarification" | "rejected" | (string & {});
+
+export interface IntakeAck {
+  source_id: UUID;
+  job_id: UUID;
+  conversation_id: UUID;
+  state: JobState;
+}
+
+export interface CandidateBrief {
+  ref: string;
+  name?: string | null;
+  original_script_name?: string | null;
+  locality?: string | null;
+  roles?: string[];
+  farmer?: string | null;
+  farmer_ref?: string | null;
+  crop?: string | null;
+  unit?: string | null;
+  available_quantity?: string | null;
+}
+
+export interface DraftCandidate {
+  ref: UUID;
+  kind: string;
+  status: string;
+  summary?: string | null;
+  payload?: Record<string, unknown>;
+}
+
+export interface Clarification {
+  question: string;
+  missing_fields?: string[];
+  /** Party/lot candidates keyed by field; "draft" and "duplicate_of" carry different shapes. */
+  candidates?: Record<string, unknown[]>;
+  reason?: string | null;
+  draft_id?: UUID | null;
+  /** Fixed reply texts the server understands, e.g. ["haan, ek aur", "nahin"]. */
+  choices?: string[];
+}
+
+export interface JobStatus {
+  job_id: UUID;
+  source_id: UUID;
+  conversation_id: UUID;
+  kind: "audio" | "text" | (string & {});
+  channel?: string;
+  stage: JobStage;
+  state: JobState;
+  attempts?: number;
+  next_attempt_at?: Timestamp | null;
+  duration_ms?: number | null;
+  transcript?: { text: string; language_code?: string | null; provider?: string | null; model?: string | null } | null;
+  clarification?: Clarification | null;
+  error?: { code: string; message: string } | null;
+  draft_ids?: UUID[];
+  /** Server-generated assistant text (never raw model output). */
+  reply?: string | null;
+  received_at?: Timestamp;
+  updated_at?: Timestamp;
+}
+
+export interface SendTextRequest {
+  text: string;
+  client_request_id: string;
+  reply_to_draft_id?: string;
+}
+
+export interface ConversationEvent {
+  id: string;
+  seq: string;
+  kind: string;
+  source_id: UUID | null;
+  body: Record<string, unknown> | null;
+  created_at: Timestamp;
+}
+
+const TERMINAL_STATES: ReadonlySet<string> = new Set(["awaiting_confirmation", "clarification", "too_long", "rejected", "failed"]);
+const TERMINAL_STAGES: ReadonlySet<string> = new Set(["drafted", "clarification", "rejected", "failed"]);
+
+export function isTerminalJob(state: JobState | undefined, stage?: JobStage): boolean {
+  return (state !== undefined && TERMINAL_STATES.has(state)) || (stage !== undefined && TERMINAL_STAGES.has(stage));
+}
+
+export interface VoiceSample {
+  sample_id: string;
+  text: string;
+  description: string;
+  label: string;
+}
+
+async function csrfToken(): Promise<string | null> {
+  const existing = readCookie("ts_csrf");
+  if (existing) return existing;
+  try {
+    await fetch("/api/config", { credentials: "include", headers: { Accept: "application/json" } });
+  } catch {
+    return null;
+  }
+  return readCookie("ts_csrf");
+}
+
+export async function uploadAudio(
+  workspaceId: string,
+  blob: Blob,
+  clientRequestId: string,
+  options: { replyToDraftId?: string | null; signal?: AbortSignal } = {},
+): Promise<IntakeAck> {
+  const form = new FormData();
+  const ext = blob.type.includes("ogg") ? "ogg" : blob.type.includes("mp4") ? "m4a" : "webm";
+  form.append("file", blob, `note.${ext}`);
+  form.append("client_request_id", clientRequestId);
+  if (options.replyToDraftId) form.append("reply_to_draft_id", options.replyToDraftId);
+  const headers: Record<string, string> = { Accept: "application/json", "X-Workspace-Id": workspaceId };
+  const token = await csrfToken();
+  if (token) headers["X-CSRF-Token"] = token;
+  let response: Response;
+  try {
+    response = await fetch("/api/messages/audio", { method: "POST", body: form, headers, credentials: "include", signal: options.signal });
+  } catch (cause) {
+    if (cause instanceof DOMException && cause.name === "AbortError") throw cause;
+    throw new ApiError(0, "network_error", "Could not reach TradeScribe. Your recording is kept on this screen; try sending again.");
+  }
+  const text = await response.text();
+  let body: unknown;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = null;
+  }
+  if (!response.ok) throw parseErrorBody(response.status, body);
+  return body as IntakeAck;
+}
+
+export const voiceApi = {
+  sendText: (workspaceId: string, body: SendTextRequest) =>
+    apiRequest<IntakeAck>("/api/messages/text", { method: "POST", body, workspaceId }),
+  samples: (workspaceId: string) => apiRequest<{ items: VoiceSample[] }>("/api/messages/samples", { workspaceId }),
+  sendSample: (workspaceId: string, body: { client_request_id: string; sample_id: string }) =>
+    apiRequest<IntakeAck>("/api/messages/sample", { method: "POST", body, workspaceId }),
+  currentConversation: (workspaceId: string) => apiRequest<{ conversation_id: string | null }>("/api/conversations/current", { workspaceId }),
+  job: (workspaceId: string, id: string) => apiRequest<JobStatus>(`/api/jobs/${encodeURIComponent(id)}`, { workspaceId }),
+  events: (workspaceId: string, conversationId: string, cursor?: string) =>
+    apiRequest<{ items: ConversationEvent[]; next_cursor: string }>(
+      `/api/conversations/${encodeURIComponent(conversationId)}/events${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+      { workspaceId },
+    ),
+};
+
+export function transcriptText(job: JobStatus | undefined): string | null {
+  return job?.transcript?.text || null;
+}
+
+export function candidateLabel(c: CandidateBrief): string {
+  if (c.crop) return `${c.crop} ${c.ref} · ${c.farmer ?? ""}${c.farmer_ref ? ` (${c.farmer_ref})` : ""}`;
+  return `${c.name ?? ""} ${c.ref}`.trim();
+}
+
+export function candidateDescription(c: CandidateBrief): string | null {
+  if (c.crop) return c.available_quantity ? `${c.available_quantity} ${c.unit ?? ""} available` : null;
+  return [c.original_script_name, c.locality].filter(Boolean).join(" · ") || null;
+}

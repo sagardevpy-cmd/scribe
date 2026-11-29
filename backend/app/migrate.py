@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import logging
 import re
 import sys
@@ -69,7 +70,23 @@ def alembic_config(connection: Connection | None = None) -> Config:
 
 
 def head_revision() -> str | None:
-    return ScriptDirectory.from_config(alembic_config()).get_current_head()
+    heads = ScriptDirectory.from_config(alembic_config()).get_heads()
+    return ",".join(sorted(heads)) or None
+
+
+def module_grants() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]], tuple[str, ...]]:
+    """Collect TABLE/SCHEMA/FUNCTION grants from every app/**/grants.py so feature modules own their grants."""
+    tables: dict[str, tuple[str, ...]] = dict(TABLE_GRANTS)
+    schemas: dict[str, tuple[str, ...]] = {}
+    functions: list[str] = list(FUNCTION_GRANTS)
+    root = Path(__file__).resolve().parent
+    for path in sorted(root.rglob("grants.py")):
+        rel = path.relative_to(root.parent).with_suffix("")
+        module = importlib.import_module(".".join(rel.parts))
+        tables.update(getattr(module, "TABLE_GRANTS", {}))
+        schemas.update(getattr(module, "SCHEMA_GRANTS", {}))
+        functions.extend(f for f in getattr(module, "FUNCTION_GRANTS", ()) if f not in functions)
+    return tables, schemas, tuple(functions)
 
 
 def apply_grants(conn: Connection, app_role: str) -> None:
@@ -79,10 +96,19 @@ def apply_grants(conn: Connection, app_role: str) -> None:
     conn.execute(text(f"GRANT USAGE ON SCHEMA public TO {app_role}"))
     for table in sorted(existing):
         conn.execute(text(f"REVOKE ALL ON TABLE {table} FROM {app_role}"))
-    for table, privileges in TABLE_GRANTS.items():
+    tables, schemas, functions = module_grants()
+    for table, privileges in tables.items():
         if table in existing:
             conn.execute(text(f"GRANT {', '.join(privileges)} ON TABLE {table} TO {app_role}"))
-    for fn in FUNCTION_GRANTS:
+    for schema, privileges in schemas.items():
+        if not _IDENT.match(schema):
+            raise ValueError("invalid schema name")
+        if conn.execute(text("SELECT 1 FROM pg_namespace WHERE nspname = :s"), {"s": schema}).scalar():
+            conn.execute(text(f"GRANT USAGE ON SCHEMA {schema} TO {app_role}"))
+            conn.execute(text(f"GRANT {', '.join(privileges)} ON ALL TABLES IN SCHEMA {schema} TO {app_role}"))
+            conn.execute(text(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {schema} TO {app_role}"))
+    conn.execute(text(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {app_role}"))
+    for fn in functions:
         conn.execute(text(f"GRANT EXECUTE ON FUNCTION {fn} TO {app_role}"))
 
 
@@ -96,11 +122,12 @@ def run(migration_url: str | None = None, app_role: str | None = None) -> str | 
             conn.execute(text("SELECT pg_advisory_lock(:k)"), {"k": ADVISORY_LOCK_KEY})
             conn.commit()
             try:
-                command.upgrade(alembic_config(conn), "head")
+                command.upgrade(alembic_config(conn), "heads")
                 conn.commit()
                 with conn.begin():
                     apply_grants(conn, role)
-                version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
+                rows = conn.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
+                version = ",".join(sorted(rows)) or None
                 conn.commit()
             finally:
                 conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": ADVISORY_LOCK_KEY})

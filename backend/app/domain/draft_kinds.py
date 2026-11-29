@@ -10,7 +10,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.context import WorkspaceContext, next_ref, peek_ref
-from app.db import execute, fetch_one, jsonb
+from app.db import execute, fetch_all, fetch_one, jsonb
 from app.domain.ledger import Line, post_journal
 from app.domain.lots import load_lot, lot_stock
 from app.domain.normalize import normalize_text
@@ -40,6 +40,12 @@ class CommitInfo:
     event_id: UUID
     receipt_ref: str
     posting_date: date
+    # Set for amendment replacements: the corrected record keeps the original's effective date.
+    effective_date: date | None = None
+
+    @property
+    def effective(self) -> date:
+        return self.effective_date or self.posting_date
 
 
 def rupees(paise: int) -> str:
@@ -79,6 +85,8 @@ def _unknown(raw: dict[str, Any], allowed: set[str], errors: dict[str, str]) -> 
 
 class DraftKind:
     kind: ClassVar[str]
+    # False for kinds with no stock/money effect (e.g. document delivery): they may confirm after day close.
+    ECONOMIC: ClassVar[bool] = True
 
     def normalize(self, raw: dict[str, Any]) -> dict[str, Any]:
         raise NotImplementedError
@@ -628,7 +636,7 @@ class LotArrival(DraftKind):
             ctx.workspace_id,
             info.event_id,
             plan["lines"],
-            effective_date=info.posting_date,
+            effective_date=info.effective,
             posting_date=info.posting_date,
             memo=f"Lot {lot['short_ref']} additional arrival",
         )
@@ -708,6 +716,17 @@ class OpeningBalance(DraftKind):
                 Line(control, debit_paise=amount),
                 Line("farmer_payable", credit_paise=amount, party_id=pid, party_ref=pref),
             ]
+        existing = await fetch_all(
+            conn,
+            "SELECT id, amount_paise, effective_date, source_note FROM opening_entry "
+            "WHERE party_id = :pid AND kind = :kind ORDER BY effective_date, created_at, id",
+            {"pid": pid, "kind": payload["kind"]},
+        )
+        warnings = [
+            f"An opening balance of {rupees(int(e['amount_paise']))} for this party is already recorded on "
+            f"{e['effective_date'].isoformat()} ({e['source_note']}). Confirm only if this is an additional amount."
+            for e in existing
+        ]
         preview = _preview(
             f"Opening balance: {party['display_name']} ({pref}) {phrase} {rupees(amount)} as of "
             f"{payload['effective_date']}",
@@ -716,6 +735,16 @@ class OpeningBalance(DraftKind):
                 "No cash moves today and no income is recorded.",
             ],
             journal_lines=[line.wire() for line in lines],
+            warnings=warnings,
+            existing_openings=[
+                {
+                    "id": str(e["id"]),
+                    "amount_paise": str(e["amount_paise"]),
+                    "effective_date": e["effective_date"].isoformat(),
+                    "source_note": e["source_note"],
+                }
+                for e in existing
+            ],
             party=party,
             kind=payload["kind"],
             amount_paise=payload["amount_paise"],

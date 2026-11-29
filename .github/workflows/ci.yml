@@ -53,6 +53,13 @@ jobs:
           docker run --rm --network host -e PGPASSWORD=scribe_app_dev "$POSTGRES_IMAGE" \
             psql -h 127.0.0.1 -p 55432 -U scribe_app -d scribe -tAc 'select current_user'
 
+      - name: Install runtime native libraries (PDF shaping, fonts, audio)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fontconfig fonts-noto-core \
+            libharfbuzz-subset0 libharfbuzz0b libpango-1.0-0 libpangoft2-1.0-0 poppler-utils
+          sudo fc-cache -f
+
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
@@ -110,7 +117,7 @@ jobs:
   e2e:
     name: Browser E2E (Playwright vs built app + PostgreSQL)
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

@@ -1,0 +1,68 @@
+# Render Blueprint (D35): one free Docker web service; PostgreSQL is Neon (not a Render database).
+# Deploy: Render dashboard -> New -> Blueprint -> this repository (branch to deploy). Fill every `sync: false`
+# value in the dashboard when prompted; they are never stored in this file. See docs/operations/RUNBOOK.md.
+services:
+  - type: web
+    name: tradescribe
+    runtime: docker
+    plan: free
+    region: ohio            # same AWS region as the Neon project (us-east-2)
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: false       # deploy an explicit, verified commit
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: APP_BASE_URL     # https://<service>.onrender.com or your custom domain; defaults to RENDER_EXTERNAL_URL
+        sync: false
+      - key: APP_SECRET
+        generateValue: true
+      - key: OTP_HMAC_SECRET
+        generateValue: true
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
+      # Client IP = X-Forwarded-For entry this many hops from the right (verify Render's layout after first deploy).
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"
+      # Neon: runtime role scribe_app (NOBYPASSRLS) and migration role scribe_owner, both with ?sslmode=require.
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_MIGRATION_URL
+        sync: false
+      - key: RUN_MIGRATIONS_ON_START
+        value: "true"
+      - key: RUN_WORKER_IN_PROCESS
+        value: "true"
+      - key: ARTIFACT_BACKEND
+        value: postgres
+      - key: DB_POOL_SIZE
+        value: "3"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: SMS_OTP_PROVIDER
+        value: twilio
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_VERIFY_SERVICE_SID
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: WHATSAPP_ACCESS_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_BUSINESS_ACCOUNT_ID
+        sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      - key: WHATSAPP_VERIFY_TOKEN
+        sync: false
+      - key: WHATSAPP_DISPLAY_NUMBER
+        sync: false
+      - key: WHATSAPP_TEMPLATE_NAME
+        sync: false

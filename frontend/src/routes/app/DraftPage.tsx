@@ -19,12 +19,23 @@ import { fieldLabel, formatTime, minutesUntil } from "../../lib/format";
 import { idempotencyKeyFor } from "../../lib/idempotency";
 import { rupeesToPaise } from "../../lib/money";
 import { useWorkspace } from "../../state/workspace";
+import { DraftExtension, ReceiptExtras } from "../../features/sales/draftExtensions";
+import { EXTENSION_TITLES, hasDraftExtension } from "../../features/sales/draftKinds";
+import { GenericPreviewFields } from "../../features/sales/GenericPreviewFields";
 
-const KIND_TITLES: Record<Draft["kind"], string> = {
+const KNOWN_PREVIEW_KINDS = new Set<string>(["party_create", "lot_intake", "lot_arrival", "opening_balance"]);
+
+const KIND_TITLES: Partial<Record<Draft["kind"], string>> = {
   party_create: "Check new person",
   lot_intake: "Check new lot",
   lot_arrival: "Check delivery",
   opening_balance: "Check opening balance",
+  lot_carry: "Carry forward",
+  lot_close: "Close lot",
+  day_close: "Close the day",
+  amendment: "Check correction",
+  party_merge: "Check merge",
+  document_delivery: "Check statement delivery",
 };
 
 type Notice = { tone: "info" | "warning" | "error" | "success"; title: string; body?: string };
@@ -235,7 +246,7 @@ function DraftView({ draft, refetch }: { draft: Draft; refetch: () => void }) {
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <PageTitle>{KIND_TITLES[draft.kind]}</PageTitle>
+        <PageTitle>{KIND_TITLES[draft.kind] ?? EXTENSION_TITLES[draft.kind] ?? "Check draft"}</PageTitle>
         <div className="-mt-2 flex flex-wrap items-center gap-2 text-sm text-stone-700">
           <StatusBadge draft={draft} expired={expired} />
           <span>Version {draft.revision}</span>
@@ -264,6 +275,7 @@ function DraftView({ draft, refetch }: { draft: Draft; refetch: () => void }) {
       ) : null}
 
       {draft.status === "committed" && draft.receipt ? <ReceiptView receipt={draft.receipt} /> : null}
+      {draft.status === "committed" && draft.receipt ? <ReceiptExtras draft={draft} receipt={draft.receipt} /> : null}
 
       {draft.preview.summary ? (
         <p className="text-lg font-semibold text-stone-900" data-testid="draft-summary">
@@ -284,11 +296,15 @@ function DraftView({ draft, refetch }: { draft: Draft; refetch: () => void }) {
       {draft.kind === "party_create" ? <PartyDraftPreview draft={draft} /> : null}
       {draft.kind === "lot_intake" || draft.kind === "lot_arrival" ? <LotDraftPreview draft={draft} /> : null}
       {draft.kind === "opening_balance" ? <OpeningDraftPreview draft={draft} /> : null}
+      {!KNOWN_PREVIEW_KINDS.has(draft.kind) && !hasDraftExtension(draft.kind) ? <GenericPreviewFields draft={draft} /> : null}
+      {hasDraftExtension(draft.kind) ? (
+        <DraftExtension draft={draft} busy={patch.isPending} disabled={mismatch || expired} onPatch={(c) => patch.mutate(c)} />
+      ) : null}
 
       <EffectsList effects={draft.preview.effects ?? []} />
       <WarningsList warnings={draft.preview.warnings ?? []} />
 
-      {open && missing.length > 0 && !needsChoice ? (
+      {open && missing.length > 0 && !needsChoice && !hasDraftExtension(draft.kind) ? (
         <MissingFields draft={draft} busy={patch.isPending} disabled={mismatch || expired} onPatch={(c) => patch.mutate(c)} />
       ) : null}
 
@@ -331,8 +347,10 @@ function DraftView({ draft, refetch }: { draft: Draft; refetch: () => void }) {
                 ? `Switch back to ${draftBusiness} to confirm.`
                 : needsChoice
                   ? "First choose an existing person or create a new one."
-                  : missing.length > 0
-                    ? "Add the missing details above first."
+                  : missing.includes("whatsapp_not_configured")
+                    ? "WhatsApp is not set up on this server, so this cannot be sent."
+                    : missing.length > 0
+                      ? "Add the missing details above first."
                     : "This draft cannot be confirmed yet."}
             </p>
           ) : null}

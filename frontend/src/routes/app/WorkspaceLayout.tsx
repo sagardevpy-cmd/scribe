@@ -6,6 +6,9 @@ import type { Me } from "../../api/types";
 import { Logo } from "../../components/Logo";
 import { PublicShell } from "../../components/PublicShell";
 import { LinkButton, PageTitle } from "../../components/ui";
+import { DayClosedBanner } from "../../features/dayclose/DayClosedBanner";
+import { InboxBadge } from "../../features/inbox/InboxBadge";
+import { OfflineSync } from "../../features/offline/OfflineSync";
 import { lastWorkspace } from "../../lib/storage";
 import { WorkspaceContext, type WorkspaceContextValue } from "../../state/workspace";
 import { RequireAuth } from "../RequireAuth";
@@ -92,6 +95,8 @@ function WorkspaceShell({ me }: { me: Me }) {
     <WorkspaceContext.Provider value={ctx}>
       <div className="flex min-h-dvh flex-col">
         {ctx.isSample ? <SampleBanner /> : null}
+        <OfflineSync />
+        <DayClosedBanner />
         <header className="sticky top-0 z-20 border-b border-stone-200 bg-white/95 backdrop-blur">
           <div className="mx-auto flex min-h-14 max-w-3xl items-center gap-3 px-4 py-1">
             <Logo size={26} />
@@ -130,6 +135,7 @@ function WorkspaceShell({ me }: { me: Me }) {
                 ))}
               </ul>
             </nav>
+            <InboxBadge />
           </div>
         </header>
 

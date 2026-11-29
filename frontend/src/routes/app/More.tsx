@@ -1,6 +1,6 @@
-import { useState } from "react";
 import { Link } from "react-router";
-import { Button, Card, PageTitle } from "../../components/ui";
+import { Card, PageTitle } from "../../components/ui";
+import { SignOutButton } from "../../features/offline/SignOutButton";
 import { ROLE_PRESET_LABELS } from "../../lib/format";
 import { useSignOut } from "../../state/session";
 import { useWorkspace } from "../../state/workspace";
@@ -19,13 +19,20 @@ function MenuLink({ to, title, description }: { to: string; title: string; descr
 export function More() {
   const ws = useWorkspace();
   const signOut = useSignOut();
-  const [busy, setBusy] = useState(false);
   return (
     <>
       <PageTitle>More</PageTitle>
       <ul className="flex flex-col gap-2">
+        {ws.can("record_payments") ? <MenuLink to={ws.path("money")} title="Money" description="Collections, payouts, advances and labour payments" /> : null}
+        <MenuLink to={ws.path("statements")} title="Statements" description="Lot patti, farmer daily patti and buyer statements" />
+        {ws.can("view_reports") ? <MenuLink to={ws.path("reports")} title="Reports" description="Day summary, dues, payables, stock, cash and CSV export" /> : null}
         {ws.can("manage_staff") ? <MenuLink to={ws.path("team")} title="Team" description="Invite munims and see who has access" /> : null}
+        {ws.can("close_day") ? <MenuLink to={ws.path("day-close")} title="Close the day" description="Review pending work, open lots and close today" /> : null}
+        <MenuLink to={ws.path("inbox")} title="Alerts" description="Corrections, reminders and pending-work reports" />
         <MenuLink to={ws.path("settings")} title="Settings" description="Business details and charges" />
+        <MenuLink to={ws.path("preferences")} title="My preferences" description="Your language and alerts" />
+        <MenuLink to={ws.path("whatsapp")} title="Connect WhatsApp" description="Optional: also work through WhatsApp" />
+        <MenuLink to={ws.path("offline")} title="Unsent recordings" description="Recordings waiting on this device" />
         {ws.memberships.length > 1 ? <MenuLink to="/businesses" title="Switch business" description="Open another business you belong to" /> : null}
         {!ws.me.user.is_sample ? <MenuLink to="/onboarding" title="Set up another business" description="Keep a separate set of books" /> : null}
       </ul>
@@ -34,19 +41,7 @@ export function More() {
           Signed in as <span className="font-semibold tabular">{ws.me.user.is_sample ? "sample user" : ws.me.user.phone_masked}</span>
         </p>
         <p className="text-sm text-stone-600">Your role here: {ROLE_PRESET_LABELS[ws.membership.role_preset]?.label ?? ws.membership.role_preset}</p>
-        <Button
-          variant="danger"
-          block
-          className="mt-3"
-          loading={busy}
-          loadingText="Signing out…"
-          onClick={() => {
-            setBusy(true);
-            void signOut();
-          }}
-        >
-          Sign out
-        </Button>
+        <SignOutButton userId={ws.me.user.id} signOut={signOut} />
       </Card>
     </>
   );

@@ -12,8 +12,9 @@ from app.domain.values import dec_str, iso_z
 
 _STOCK_SQL = """
 SELECT
-  coalesce(sum(quantity) FILTER (WHERE movement_type = 'received'), 0) AS received,
-  coalesce(sum(CASE WHEN movement_type = 'received' THEN quantity ELSE -quantity END), 0) AS available
+  coalesce(sum(quantity) FILTER (WHERE movement_type = 'received'), 0)
+    - coalesce(sum(quantity) FILTER (WHERE movement_type = 'amend_out' AND arrival_id IS NOT NULL), 0) AS received,
+  coalesce(sum(CASE WHEN movement_type IN ('received', 'amend_in') THEN quantity ELSE -quantity END), 0) AS available
 FROM quantity_movement WHERE lot_id = :lot
 """
 
@@ -57,8 +58,11 @@ async def load_lots(
         FROM lot l
         JOIN party p ON p.workspace_id = l.workspace_id AND p.id = l.farmer_id
         LEFT JOIN LATERAL (
-            SELECT sum(quantity) FILTER (WHERE movement_type = 'received') AS received,
-                   sum(CASE WHEN movement_type = 'received' THEN quantity ELSE -quantity END) AS available
+            SELECT coalesce(sum(quantity) FILTER (WHERE movement_type = 'received'), 0)
+                     - coalesce(sum(quantity) FILTER (WHERE movement_type = 'amend_out' AND arrival_id IS NOT NULL), 0)
+                     AS received,
+                   sum(CASE WHEN movement_type IN ('received', 'amend_in') THEN quantity ELSE -quantity END)
+                     AS available
             FROM quantity_movement m WHERE m.lot_id = l.id
         ) s ON TRUE
         WHERE {" AND ".join(where)}
