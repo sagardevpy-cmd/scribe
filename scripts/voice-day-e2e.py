@@ -191,6 +191,22 @@ def net_reply_problem(text: str, want_paise: int) -> str | None:
     return None
 
 
+ASK_WORDS = ("?", "बताइए", "बताएं", "बताओ", "बताना", "जानना", "please tell", "please say", "which", "कौन", "कितने",
+             "क्या")
+
+
+def asked(job: dict[str, Any], topic: tuple[str, ...] = ()) -> str:
+    """The question the assistant asked: the structured clarification, or (D42) a model reply that asks.
+    Returns "" when no question was asked (or it is not about `topic`)."""
+    q = (job.get("clarification") or {}).get("question") or ""
+    if not q:
+        reply = job.get("reply") or ""
+        q = reply if any(w in reply.lower() for w in ASK_WORDS) else ""
+    if q and topic and not any(w in q.lower() for w in topic):
+        return ""
+    return q
+
+
 RECEIVE = ("लेना", "लेने", "बाकी", "बकाया", "receive", "owe", "due", "देने हैं", "देना है", "dena hai", "lena")
 ESTIMATE = ("estimate", "अनुमान", "provisional", "settle", "सेटल", "तय नहीं", "अंतिम नहीं")
 
@@ -496,9 +512,14 @@ class Day:
     def cancel(self, draft_id: str) -> None:
         self.api.req("POST", f"/api/drafts/{draft_id}/cancel", json_body={}, expect=())
 
-    def http_undo(self, draft_id: str) -> httpx.Response:
-        return self.api.req("POST", f"/api/workspaces/{self.api.ws}/receipts/{draft_id}/undo", json_body={},
-                            expect=())
+    def http_undo(self, draft_id: str, key: str | None = None) -> httpx.Response:
+        key = key or f"e2e-undo-{uuid.uuid4().hex}"
+        r = self.api.http.post(
+            f"/api/workspaces/{self.api.ws}/receipts/{draft_id}/undo", json={},
+            headers={"X-Workspace-Id": self.api.ws or "", "X-CSRF-Token": self.api.csrf(), "Origin": self.api.base,
+                     "Idempotency-Key": key, "Accept": "application/json"},
+        )
+        return r
 
     # -------------------------------------------------------------- generic voice step
 
@@ -772,6 +793,23 @@ class Day:
             return f"preview {bad} want {want}" if bad else None
 
         return Expect(f"settlement {person}", "settlement", check)
+
+    def reversal_verify(self, label: str, apply: Callable[[], None], undo_apply: Callable[[], None]
+                        ) -> Callable[[], list[str]]:
+        """If the reversing amendment is not surfaced on the job, still detect whether it took effect, so later steps
+        are compared against the real state. The step fails either way."""
+        def verify() -> list[str]:
+            if label in self.records:
+                return self.check_all()
+            apply()
+            problems = self.check_all()
+            if not problems:
+                return ["the reversal took effect, but its amendment is not on job.recorded[] / draft_ids / "
+                        "draft events"]
+            undo_apply()
+            return self.check_all()
+
+        return verify
 
     def http_step(self, step: str, fn: Callable[[], list[str]], expected: str) -> None:
         try:
@@ -1209,7 +1247,8 @@ class Day:
         self.voice_step(
             "10 that last entry was wrong, remove it", NOTES["ug_10"],
             [Expect("undo of the advance", "amendment", undo_check, undone)],
-            verify=self.with_side(self.check_all), expected="the advance is undone",
+            verify=self.with_side(self.reversal_verify("undo of the advance", lambda: undone({}), advanced)),
+            expected="the advance is undone",
         )
 
         # 11-13. questions
@@ -1288,7 +1327,7 @@ class Day:
             out = []
             if job.get("recorded"):
                 out.append(f"recorded: {[r.get('summary') for r in job['recorded']]}")
-            if not (job.get("clarification") or {}).get("question"):
+            if not asked(job):
                 out.append(f"no question (stage {job['stage']}, reply {job.get('reply')!r})")
             return out
 
@@ -1317,7 +1356,7 @@ class Day:
                 d = self.api.get(f"/api/drafts/{did}")
                 if d["status"] == "committed":
                     out.append(f"{d['kind']} committed although the rate was not said")
-            question = (job.get("clarification") or {}).get("question") or ""
+            question = asked(job, ("rate", "रेट", "भाव", "दाम", "कीमत", "price"))
             if not question:
                 out.append(f"no question asked (stage {job['stage']}, reply {job.get('reply')!r})")
             self.last_question = question
@@ -1432,7 +1471,9 @@ class Day:
         self.voice_step(
             "5c voice undo of the previous entry", NOTES["voice_undo"],
             [Expect("amendment reverse UPI collection", "amendment", undo_check, undo_done)],
-            verify=self.with_side(self.check_all),
+            verify=self.with_side(self.reversal_verify(
+                "amendment reverse UPI collection", lambda: undo_done({}),
+                lambda: b.collections.__setitem__("suresh", b.collections["suresh"] + 100000))),
             expected="amendment (reverse) of the UPI collection recorded; Suresh due back to Rs 11750",
         )
 
@@ -1448,15 +1489,20 @@ class Day:
             if not rec:
                 return ["nothing to undo (5d did not record)"]
             did = rec["draft"]["id"]
-            first = self.http_undo(did)
+            key = f"e2e-undo-{uuid.uuid4().hex}"
+            first = self.http_undo(did, key)
             out = []
             if first.status_code not in (200, 201):
                 return [f"undo -> {first.status_code}: {first.text[:300]}"]
             b.collections["suresh"] -= 200000
             out += self.check_all()
+            replay = self.http_undo(did, key)
+            if replay.status_code not in (200, 201) or replay.text != first.text:
+                out.append(f"undo replayed with the same Idempotency-Key -> {replay.status_code}, "
+                           f"same body: {replay.text == first.text}")
             second = self.http_undo(did)
             if second.status_code not in (200, 201, 409):
-                out.append(f"repeated undo -> {second.status_code}: {second.text[:200]}")
+                out.append(f"undo again with a new key -> {second.status_code}: {second.text[:200]}")
             out += [f"after repeated undo: {x}" for x in self.check_all()]
             original = self.api.get(f"/api/drafts/{did}")
             if original["status"] != "committed" or not original.get("receipt"):
@@ -1513,8 +1559,15 @@ class Day:
                 job = self.api.get(f"/api/jobs/{job['job_id']}")
 
         def patti_job(job: dict[str, Any]) -> list[str]:
-            docs = job.get("documents") or []
-            return [] if docs else [f"no document on the job (stage {job['stage']})"]
+            if job.get("documents"):
+                return []
+            # D42: on an already settled lot the assistant may point to the existing patti instead of a new revision.
+            serials = {d["serial"] for d in self.api.get("/api/documents")["items"]
+                       if d["type"] in ("lot_patti", "farmer_daily_patti")}
+            reply = job.get("reply") or ""
+            if any(sr in reply for sr in serials):
+                return []
+            return [f"no document on the job and the reply names no existing patti {sorted(serials)}: {reply!r}"]
 
         self.voice_step(
             "7a patti on unsettled Ramesh lot", NOTES["patti_unsettled"], [self.settle_expect("ramesh")],

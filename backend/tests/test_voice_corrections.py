@@ -191,3 +191,24 @@ async def test_live_gemini_arrival_correction_ends_at_55(trader: ApiClient, app:
     st = await live("माफ़ करना, गणेश 50 नहीं, 55 क्रेट लाया था", "req-live-corr-arr-2")
     assert superuser_sql("SELECT count(*) FROM lot WHERE workspace_id = %s", (trader.ws,)) == [(1,)], st["reply"]
     assert await lot_state(trader, lot_id) == ("55", "55"), st["reply"]
+
+
+async def test_voice_undo_is_surfaced_as_a_recorded_reversal(trader: ApiClient, app: Any) -> None:
+    ws = trader.ws
+    await run(trader, app, "Ganesh 50 crate tamatar laya", "req-undo-1", arrival("Ganesh", "50"))
+    st = await run(trader, app, "pichli entry galat hai, hata do", "req-undo-2", script_of(("undo_last", {})))
+    assert st["stage"] == "drafted", st
+    kinds = [r["kind"] for r in st["recorded"]]
+    assert kinds == ["amendment"], st
+    assert receipts(ws, "amendment") == 1
+
+
+async def test_model_question_without_tools_is_a_clarification(trader: ApiClient, app: Any) -> None:
+    async def ask(turn: Any, tools: Any) -> str:
+        return "गणेश के टमाटर सुरेश ट्रेडर्स को बेचने के लिए, मुझे प्रति क्रेट का रेट जानना होगा।"
+
+    receipt = await send_text(trader, "Ganesh ke 5 crate Suresh ko udhaar", "req-ask-1")
+    await drain(app, fakes(interpreter=FakeInterpreter(ask, model_reply=True)))
+    st = await status(trader, receipt)
+    assert st["stage"] == "clarification", st
+    assert "रेट" in (st.get("clarification") or {}).get("question", ""), st

@@ -64,6 +64,18 @@ KOLKATA = ZoneInfo("Asia/Kolkata")
 YES_ANOTHER = re.compile(
     r"^\s*(haan|han|ha|haa|yes|ji\s*haan)\b[\s,!.]*(ek\s*aur|aur\s*ek|another|one\s*more)\b", re.IGNORECASE
 )
+ASKS_USER = re.compile(
+    r"[?？؟]\s*$|बताइए|बताइये|बताएं|बताएँ|बताओ|बता दीजिए|जानना होगा|जानना है|चाहिए होगा|please (tell|say|confirm)"
+    r"|tell me|which one|batayein|bataiye|batao|bata do|kaunsa|kaun sa",
+    re.IGNORECASE,
+)
+
+
+def asks_user(text: str) -> bool:
+    """A model reply with no tool outcome that asks the user for missing information is a clarification."""
+    return bool(ASKS_USER.search(text.strip()))
+
+
 TERMINAL = ("drafted", "clarification", "answered", "rejected", "failed")
 SALE_FIELDS = ("lot_id", "buyer_id", "quantity", "rate_rupees", "price_unit", "payment_mode", "amount_received_paise")
 FIELD_LABELS = {
@@ -766,10 +778,13 @@ class _Turn:
                 notes.append(f"{p['matched']['name']} already exists ({p['matched']['ref']}); using that record.")
                 drafted[str(i)] = "noted"
             elif intent == "undo":
-                note, question = await self._undo_last(actor, src)
+                note, question, undo_draft = await self._undo_last(actor, src)
+                if undo_draft is not None:
+                    draft = undo_draft
                 if note:
                     notes.append(note)
-                    drafted[str(i)] = "noted"
+                    if undo_draft is None:
+                        drafted[str(i)] = "noted"
                 if question:
                     questions.append(question)
             elif intent in ("query", "notice"):
@@ -956,7 +971,7 @@ class _Turn:
             return await self._finish_clarification(src, merged, interp)
         if not real_drafts and not notes and interp.get("model_reply"):
             text = interp["model_reply"]
-            if interp.get("clarifications") or text.rstrip().endswith("?"):
+            if interp.get("clarifications") or asks_user(text):
                 known = [
                     f
                     for c in interp.get("clarifications") or []
@@ -984,7 +999,9 @@ class _Turn:
         state = "recorded" if recorded and len(recorded) == len(real_drafts) else "awaiting_confirmation"
         return await self.advance(src, "drafted", state, interpretation=interp)
 
-    async def _undo_last(self, actor: Actor, src: dict[str, Any]) -> tuple[str | None, dict[str, Any] | None]:
+    async def _undo_last(
+        self, actor: Actor, src: dict[str, Any]
+    ) -> tuple[str | None, dict[str, Any] | None, dict[str, Any] | None]:
         """Reverse the most recent recorded entry of this conversation with an auto-confirmed amendment."""
         async with self.scope() as conn:
             row = await fetch_one(
@@ -1002,36 +1019,53 @@ class _Turn:
                 {"uid": self.user_id, "conv": src["conversation_id"]},
             )
         if row is None:
-            return None, {
-                "question": "There is no recorded entry to undo in this conversation.",
-                "missing_fields": [],
-                "server_text": True,
-            }
+            return (
+                None,
+                {
+                    "question": "There is no recorded entry to undo in this conversation.",
+                    "missing_fields": [],
+                    "server_text": True,
+                },
+                None,
+            )
         original = await drafts.get_draft(self.engine, actor, row["draft_id"], self.workspace_id)
         try:
             res = await reverse_receipt(self.engine, actor, self.workspace_id, row["id"], "Undo requested by voice")
         except AppError as exc:
             if exc.status == 403:
-                return None, {
-                    "question": "You don't have permission to undo recorded entries. Ask the owner.",
+                return (
+                    None,
+                    {
+                        "question": "You don't have permission to undo recorded entries. Ask the owner.",
+                        "missing_fields": [],
+                        "server_text": True,
+                    },
+                    None,
+                )
+            return (
+                None,
+                {
+                    "question": f"{_draft_line_safe(original)} cannot be undone by voice ({exc.message})",
                     "missing_fields": [],
                     "server_text": True,
-                }
-            return None, {
-                "question": f"{_draft_line_safe(original)} cannot be undone by voice ({exc.message})",
-                "missing_fields": [],
-                "server_text": True,
-            }
+                },
+                None,
+            )
         if not res.recorded:
-            return None, {
-                "question": f"Undo of {row['short_ref']} needs a check: please say it again.",
-                "missing_fields": [],
-                "server_text": True,
-            }
+            return (
+                None,
+                {
+                    "question": f"Undo of {row['short_ref']} needs a check: please say it again.",
+                    "missing_fields": [],
+                    "server_text": True,
+                },
+                None,
+            )
         return (
             f"Undone: {_draft_line_safe(original)} ({row['short_ref']}). The original is kept with a reversal, "
             f"receipt {res.receipt['short_ref'] if res.receipt else ''}.",
             None,
+            res.draft,
         )
 
     def _proposal_question(self, p: dict[str, Any]) -> dict[str, Any]:

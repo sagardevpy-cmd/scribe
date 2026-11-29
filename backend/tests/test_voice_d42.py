@@ -154,3 +154,14 @@ async def test_calculate_tool_result_grounds_the_reply(owner: ApiClient, app: An
     await drain(app, fakes(interpreter=FakeInterpreter(script, model_reply=True)))
     st = await status(owner, receipt)
     assert st["reply"] == "40 crate × ₹400 = ₹16000.00" and st["recorded"] == []
+
+
+async def test_hindi_question_without_records_is_a_clarification(owner: ApiClient, app: Any, market: dict) -> None:
+    async def script(turn: Any, tools: Any) -> str:
+        return "रमेश के टमाटर की बिक्री के लिए मुझे प्रति क्रेट का रेट जानना होगा।"
+
+    receipt = await send_text(owner, "Ramesh ka 10 crate Salim ko udhaar", "req-d42-ask")
+    await drain(app, fakes(interpreter=FakeInterpreter(script, model_reply=True)))
+    st = await status(owner, receipt)
+    assert st["stage"] == "clarification" and st["recorded"] == []
+    assert st["clarification"]["question"].endswith("रेट जानना होगा।")

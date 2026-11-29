@@ -151,7 +151,10 @@ async def test_undo_reverses_last_recorded_entry(owner: ApiClient, app: Any, mar
     assert receipts("sale") == 1
     st = await run(owner, app, "galat hai, hata do", "req-d41-undo-2", script_of(("undo_last", {})))
     assert receipts("amendment") == 1 and receipts("sale") == 1  # the original is kept
-    assert st["reply"].startswith("Undone: Sale 12 crate Tomato")
+    assert "Undone: Sale 12 crate Tomato" in st["reply"]
+    # the undo is surfaced on its own job like any other record
+    assert st["stage"] == "drafted" and [r["kind"] for r in st["recorded"]] == ["amendment"], st
+    assert len(st["draft_ids"]) == 1
     async with workspace_transaction(app.state.engine, await actor_for(owner), UUID(owner.ws)) as (conn, _):
         report = await day_summary(conn, today_kolkata())
     assert "'count': '0'" in str(report) and "408000" not in str(report.get("sales", report))
