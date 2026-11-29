@@ -43,7 +43,7 @@ export function SiteHeader() {
   ];
   return (
     <header className="sticky top-0 z-30 border-b border-stone-200 bg-white/95 backdrop-blur">
-      <div className="mx-auto flex min-h-16 max-w-6xl items-center gap-3 px-4">
+      <div className="mx-auto flex min-h-16 max-w-6xl min-w-0 items-center gap-3 px-4">
         <Wordmark />
         <nav aria-label="Site" className="ml-4 hidden lg:block">
           <ul className="flex items-center gap-1">
@@ -66,9 +66,11 @@ export function SiteHeader() {
           </Link>
         </div>
         <div className="ml-auto flex items-center gap-2 lg:hidden">
-          <Link to="/signup" className={`${BTN} bg-brand-800 px-3 whitespace-nowrap text-white hover:bg-brand-900`}>
-            {t.startFree}
-          </Link>
+          <span className="hidden min-[400px]:block">
+            <Link to="/signup" className={`${BTN} bg-brand-800 px-3 whitespace-nowrap text-white hover:bg-brand-900`}>
+              {t.startFree}
+            </Link>
+          </span>
           <button
             type="button"
             className={`${BTN} min-w-11 border border-stone-300 bg-white px-3 text-stone-800`}
