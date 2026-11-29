@@ -212,3 +212,56 @@ async def test_model_question_without_tools_is_a_clarification(trader: ApiClient
     st = await status(trader, receipt)
     assert st["stage"] == "clarification", st
     assert "रेट" in (st.get("clarification") or {}).get("question", ""), st
+
+
+async def test_snapshot_stock_after_sale_correction_matches_lot(trader: ApiClient, app: Any) -> None:
+    from uuid import UUID
+
+    from app.identity import Actor
+    from app.voice.context import build_snapshot
+
+    await run(trader, app, "Vignesh 20 crate tamatar laya", "req-snap-1", arrival("Vignesh", "20"))
+    await run(
+        trader,
+        app,
+        "Vignesh ke 10 crate Suresh ko 500 udhaar",
+        "req-snap-2",
+        script_of(
+            ("propose_party", {"display_name": "Suresh Traders", "role": "buyer"}),
+            (
+                "propose_sale",
+                {
+                    "buyer_query": "Suresh Traders",
+                    "farmer_query": "Vignesh",
+                    "crop": "tamatar",
+                    "quantity": "10",
+                    "rate_rupees": "500",
+                    "payment_mode": "credit",
+                },
+            ),
+        ),
+    )
+    await run(
+        trader,
+        app,
+        "Suresh wali sale 8 crate thi, 10 nahi",
+        "req-snap-3",
+        script_of(("propose_correction", {"record": "sale", "party_query": "Suresh Traders", "quantity": "8"})),
+    )
+    lot_id = lots_of(trader.ws, "Vignesh")[0]
+    received, available = await lot_state(trader, lot_id)
+    assert (received, available) == ("20", "12")
+    conv, user = superuser_sql(
+        "SELECT conversation_id::text, actor_user_id::text FROM source_message WHERE workspace_id = %s LIMIT 1",
+        (trader.ws,),
+    )[0]
+    actor = Actor(
+        user_id=UUID(user),
+        session_id=UUID(int=0),
+        is_sample=False,
+        phone=None,
+        display_name=None,
+        preferred_language=None,
+    )
+    text = await build_snapshot(app.state.engine, actor, UUID(trader.ws), UUID(conv))
+    assert "available 12 crate" in text, text

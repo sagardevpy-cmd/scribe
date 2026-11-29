@@ -74,9 +74,12 @@ async def build_snapshot(engine: AsyncEngine, actor: Actor, workspace_id: UUID, 
             conn,
             f"""
             SELECT l.id, l.short_ref, l.crop, l.unit, l.status, f.display_name AS farmer, f.short_ref AS farmer_ref,
-                   coalesce((SELECT sum(quantity) FROM quantity_movement m
-                             WHERE m.lot_id = l.id AND m.movement_type = 'received'), 0) AS received,
-                   coalesce((SELECT sum(CASE WHEN movement_type = 'received' THEN quantity ELSE -quantity END)
+                   coalesce((SELECT sum(quantity) FILTER (WHERE movement_type = 'received')
+                                    - coalesce(sum(quantity) FILTER (WHERE movement_type = 'amend_out'
+                                                                     AND arrival_id IS NOT NULL), 0)
+                             FROM quantity_movement m WHERE m.lot_id = l.id), 0) AS received,
+                   coalesce((SELECT sum(CASE WHEN movement_type IN ('received', 'amend_in') THEN quantity
+                                             ELSE -quantity END)
                              FROM quantity_movement m WHERE m.lot_id = l.id), 0) AS available
             FROM lot l JOIN party f ON f.id = l.farmer_id
             WHERE l.status <> 'closed'
