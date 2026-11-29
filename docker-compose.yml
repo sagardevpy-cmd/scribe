@@ -1,0 +1,126 @@
+# TradeScribe local stack. Starts with no .env file: every value below has a safe
+# local default. Copy .env.example to .env only to enable real providers.
+#
+#   docker compose up --build      -> http://localhost:8000
+#   docker compose down            -> stop (keeps data)
+#   docker compose down -v         -> DELETES local database and artifacts
+
+x-image: &image
+  image: ${SCRIBE_IMAGE:-tradescribe:local}
+  build:
+    context: .
+    dockerfile: Dockerfile
+
+# Bare names (no value) are passed through from your shell or .env only when
+# set; otherwise they are absent and the application default applies.
+x-app-env: &app-env
+  APP_ENV: ${APP_ENV:-development}
+  APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8000}
+  APP_SECRET:
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  FRONTEND_DIST: /app/frontend_dist
+  # Domain database: least-privilege runtime role; migrations use the owner role.
+  DATABASE_URL: ${DATABASE_URL:-postgresql://scribe_app:scribe_app_dev@db:5432/scribe}
+  DATABASE_MIGRATION_URL: ${DATABASE_MIGRATION_URL:-postgresql://scribe_owner:scribe_owner_dev@db:5432/scribe}
+  # Artifacts: private shared volume.
+  ARTIFACT_BACKEND: ${ARTIFACT_BACKEND:-local}
+  ARTIFACT_ROOT: /data/artifacts
+  # SMS OTP: empty = unavailable (login shows "not configured"). "log" prints a
+  # DEV OTP line to app logs (non-production only). "twilio" uses Twilio Verify.
+  SMS_OTP_PROVIDER: ${SMS_OTP_PROVIDER:-}
+  OTP_HMAC_SECRET:
+  TWILIO_ACCOUNT_SID:
+  TWILIO_AUTH_TOKEN:
+  TWILIO_VERIFY_SERVICE_SID:
+  # Speech / model (slice 2). Empty = provider shown as unavailable.
+  SARVAM_API_KEY:
+  SARVAM_STT_MODEL:
+  GEMINI_API_KEY:
+  GEMINI_MODEL:
+  # WhatsApp (slice 4). Empty = channel shown as unavailable.
+  WHATSAPP_ACCESS_TOKEN:
+  WHATSAPP_PHONE_NUMBER_ID:
+  WHATSAPP_BUSINESS_ACCOUNT_ID:
+  WHATSAPP_APP_SECRET:
+  WHATSAPP_VERIFY_TOKEN:
+  WHATSAPP_GRAPH_VERSION:
+  # Operational overrides (application defaults are bounded).
+  OTP_PHONE_HOURLY_LIMIT:
+  OTP_IP_HOURLY_LIMIT:
+  SAMPLE_IP_HOURLY_LIMIT:
+  SESSION_TTL_DAYS:
+  DB_POOL_SIZE:
+  TRUST_PROXY_HEADERS:
+  WORKER_HEARTBEAT_SECONDS:
+  WORKER_POLL_SECONDS:
+
+services:
+  db:
+    image: postgres:16.16-alpine3.24
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backend/db/init:/docker-entrypoint-initdb.d:ro
+    # Not published to the host. Use `docker compose exec db psql -U postgres -d scribe`.
+    healthcheck:
+      # TCP check: the init-time server listens on the socket only, so this
+      # stays unhealthy until role/database bootstrap has finished.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d scribe"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 5s
+    restart: unless-stopped
+
+  migrate:
+    <<: *image
+    command: ["python", "-m", "app.migrate"]
+    environment: *app-env
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    restart: "no"
+
+  app:
+    <<: *image
+    environment: *app-env
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    volumes:
+      - artifacts:/data/artifacts
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/ready', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    restart: unless-stopped
+
+  worker:
+    <<: *image
+    command: ["python", "-m", "app.worker"]
+    environment: *app-env
+    volumes:
+      - artifacts:/data/artifacts
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    # Worker liveness is reported via its DB heartbeat in /api/ready.
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  artifacts:

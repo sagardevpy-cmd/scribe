@@ -3,12 +3,12 @@
 Updated: 2026-11-29
 Branch: feat-scribe-system
 Repository bootstrap: b1d90d9
-Application implementation: slice 1 in progress
+Application implementation: slice 1 complete; slices 2–4 starting
 Planning documents: reviewed revision 1; see REVIEW.md for corrected scope/contract ambiguities. Installing this pack does not implement or test the application.
 
 | Slice | Implementation | Local verification | Live verification | Commit |
 |---|---|---|---|---|
-| 1 | In progress | Not run | Not run | — |
+| 1 | Done | Pass (145 backend, 16 browser, fresh start) | Twilio provider-level pass; in-app live SMS pending | see git log |
 | 2 | Not started | Not run | Not run | — |
 | 3 | Not started | Not run | Not run | — |
 | 4 | Not started | Not run | Not run | — |
@@ -20,7 +20,7 @@ Slice 1 parallel tasks T1-B, T1-F, T1-I running against docs/plan/slice-1-contra
 
 ## External inputs not yet verified
 
-Gemini/Sarvam keys (user has them, not yet placed in .env); live SMS via Twilio Verify trial (D30, account not yet provided); Neon application/migration access; Cloudflare Containers blocked by zero paid spend (D31), hosting route to re-decide before slice 5; Meta service number/credentials; representative consented language recordings and test recipients.
+Gemini and Sarvam keys in .env and smoke-tested (model list 200; Sarvam text-lid 200); Twilio Verify trial configured in .env (service TradeScribe); provider-level send+check approved for the owner's test phone on 2026-11-29, in-app login not yet tested; Neon roles/database provisioned (D33), migrations not yet applied; Cloudflare Containers blocked by zero paid spend (D31), hosting route to re-decide before slice 5; Meta service number/credentials; representative consented language recordings and test recipients.
 
 ## Active tasks
 

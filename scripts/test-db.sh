@@ -11,10 +11,11 @@ case "${1:-up}" in
       docker run -d --name "$NAME" -e POSTGRES_PASSWORD=postgres \
         -p 127.0.0.1:"$PORT":5432 \
         -v "$ROOT/backend/db/init:/docker-entrypoint-initdb.d:ro" \
-        --tmpfs /var/lib/postgresql/data postgres:16-alpine >/dev/null
+        --tmpfs /var/lib/postgresql/data postgres:16.16-alpine3.24 >/dev/null
     fi
     for _ in $(seq 1 60); do
-      if docker exec "$NAME" psql -U postgres -d scribe -tAc 'select 1' >/dev/null 2>&1; then echo "test db ready on 127.0.0.1:$PORT"; exit 0; fi
+      # TCP (not socket): the init-time server is socket-only, so this waits for role bootstrap to finish.
+      if docker exec "$NAME" psql -h 127.0.0.1 -U postgres -d scribe -tAc "select 1 from pg_roles where rolname = 'scribe_app'" 2>/dev/null | grep -qx 1; then echo "test db ready on 127.0.0.1:$PORT"; exit 0; fi
       sleep 1
     done
     echo "test db failed to start" >&2; docker logs "$NAME" | tail -20 >&2; exit 1 ;;
