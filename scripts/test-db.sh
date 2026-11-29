@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Disposable PostgreSQL for backend tests on 127.0.0.1:55432.
 set -euo pipefail
-NAME=scribe-testdb
+NAME=${TEST_DB_NAME:-scribe-testdb}
 PORT=${TEST_DB_PORT:-55432}
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 case "${1:-up}" in

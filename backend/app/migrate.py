@@ -96,7 +96,7 @@ def run(migration_url: str | None = None, app_role: str | None = None) -> str | 
             conn.execute(text("SELECT pg_advisory_lock(:k)"), {"k": ADVISORY_LOCK_KEY})
             conn.commit()
             try:
-                command.upgrade(alembic_config(conn), "head")
+                command.upgrade(alembic_config(conn), "heads")
                 conn.commit()
                 with conn.begin():
                     apply_grants(conn, role)
