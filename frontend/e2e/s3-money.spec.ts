@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { expectNoHorizontalOverflow, openSample } from "./helpers";
+import { confirmDraft, expectNoHorizontalOverflow, openSample } from "./helpers";
 import { api, createDraft, createLot, expectNoAxeViolations, findParty, routeAvailable, saleViaApi } from "./s2-helpers";
 
 /** Any Speak entry on a read-only screen (shared SpeakButton or the views section variant). */
@@ -22,8 +22,7 @@ test("collection: FIFO allocation preview, excess kept as buyer credit, confirm 
   await expect(page.getByTestId("collection-buyer-due-after")).toContainText("₹0.00");
   await expectNoAxeViolations(page, "collection preview");
 
-  await page.getByRole("button", { name: "Confirm and save" }).click();
-  await expect(page.getByRole("heading", { name: "Saved" })).toBeVisible();
+  await confirmDraft(page);
   await expect(page.getByTestId("receipt-buyer-due")).toContainText("₹0.00");
 
   await page.goto(`/w/${ws}/parties/${salim.id}`);
@@ -51,8 +50,7 @@ test("settlement on golden-like data: gross 13,220, fee 793, labour 200; then lo
   await expect(page.getByTestId("settlement-labour_paise")).toContainText("₹200.00");
   await expect(page.getByTestId("settlement-net_paise")).toContainText("₹12,227.00");
   await expectNoAxeViolations(page, "settlement preview");
-  await page.getByRole("button", { name: "Confirm and save" }).click();
-  await expect(page.getByRole("heading", { name: "Saved" })).toBeVisible();
+  await confirmDraft(page);
 
   test.skip(!(await routeAvailable(page, ws, "GET", "/api/documents")), "Documents API is not deployed on this stack");
   // D40: "Ramesh ki patti banao" issues the statement; the Statements screen lists it read-only with download/print.
@@ -119,8 +117,7 @@ test("farmer-day settlement draft previews the day's sales and confirms", async 
   await expect(page.getByRole("heading", { level: 2, name: /farmer's day/ })).toBeVisible();
   await expect(page.getByTestId("settlement-gross_paise")).toContainText("₹4,080.00");
   await expectNoAxeViolations(page, "farmer-day settlement preview");
-  await page.getByRole("button", { name: "Confirm and save" }).click();
-  await expect(page.getByRole("heading", { name: "Saved" })).toBeVisible();
+  await confirmDraft(page);
 });
 
 test("new slice 2/3 screens have no axe violations and no horizontal overflow", async ({ page }) => {

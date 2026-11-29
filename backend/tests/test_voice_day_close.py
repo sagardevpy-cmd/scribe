@@ -11,6 +11,13 @@ import pytest
 from tests.conftest import ApiClient, app_connection, superuser_sql
 
 
+@pytest.fixture(autouse=True)
+def _manual_confirm(request: pytest.FixtureRequest) -> None:
+    """These tests exercise draft cards; D41 auto-record has its own tests (test_voice_d41.py)."""
+    if "app" in request.fixturenames:
+        request.getfixturevalue("app").state.settings.voice_auto_record = False
+
+
 async def owner_user_id(c: ApiClient) -> str:
     return (await c.get("/api/auth/me", ws=False)).json()["user"]["id"]
 

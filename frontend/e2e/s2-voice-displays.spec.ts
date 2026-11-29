@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { openSample, uniqueSuffix } from "./helpers";
-import { api, createDraft, expectNoAxeViolations, findParty } from "./s2-helpers";
+import { api, confirmViaApi, createDraft, expectNoAxeViolations, findParty } from "./s2-helpers";
 import { createAndConfirm } from "./s4-helpers";
 
 // Voice-flow displays from s2-voice's job shape (parked[], documents[], transport question, correction/merge cards).
@@ -29,40 +29,71 @@ async function sendNote(page: Page, ws: string, text: string): Promise<void> {
   await page.getByRole("button", { name: "Send", exact: true }).click();
 }
 
-test("a parked arrival shows as Waiting, then becomes a real card after the new farmer is confirmed", async ({ page }) => {
+test("a parked arrival shows as Waiting; after the farmer is answered, the next note records both", async ({ page }) => {
   const ws = await openSample(page);
   const name = `Vighnesh ${uniqueSuffix()}`;
-  const party = await createDraft(page, ws, "/api/parties/drafts", { display_name: name, roles: ["farmer"], locality: "Baldi (fictional)" });
-  const state: { body: JobBody } = {
-    body: {
-      stage: "drafted",
-      state: "awaiting_confirmation",
-      reply: `1 draft ready (not saved yet): New farmer ${name}.`,
-      drafts: [{ id: party.id, kind: "party_create", status: "awaiting_confirmation", revision: party.revision, summary: `New farmer ${name}` }],
-      draft_ids: [party.id],
-      parked: [{ kind: "lot_intake", summary: `After you confirm the new farmer ${name}, this draft is created automatically: Arrival 20 crate Tomato from ${name}.`, waiting_for_draft_id: party.id }],
+  // Note 1: the new farmer needs an answer (not recorded yet); the arrival waits for him.
+  const party = await createDraft(page, ws, "/api/parties/drafts", { display_name: name, roles: ["farmer"] });
+  const jobs = [
+    {
+      job_id: "00000000-0000-4000-8000-0000000000a1",
+      body: {
+        stage: "clarification",
+        state: "clarification",
+        reply: `Which village is ${name} from?`,
+        clarification: { question: `Which village is ${name} from?`, missing_fields: ["locality"] },
+        drafts: [{ id: party.id, kind: "party_create", status: party.status, revision: party.revision, summary: `New farmer ${name}` }],
+        draft_ids: [party.id],
+        recorded: [],
+        parked: [{ kind: "lot_intake", summary: `After you confirm the new farmer ${name}, this draft is created automatically: Arrival 20 crate Tomato from ${name}.`, waiting_for_draft_id: party.id }],
+      } as Record<string, unknown>,
     },
-  };
-  await mockJob(page, state);
-  await sendNote(page, ws, `Naya kisaan ${name}, 20 crate tamatar laya`);
+    { job_id: "00000000-0000-4000-8000-0000000000a2", body: {} as Record<string, unknown> },
+  ];
+  let sent = 0;
+  await page.route("**/api/messages/text", (route) => {
+    const j = jobs[Math.min(sent, jobs.length - 1)]!;
+    sent += 1;
+    return route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ source_id: `src-${j.job_id}`, job_id: j.job_id, conversation_id: "conv-p", state: "received" }) });
+  });
+  for (const j of jobs) {
+    await page.route(`**/api/jobs/${j.job_id}`, (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ job_id: j.job_id, source_id: `src-${j.job_id}`, conversation_id: "conv-p", kind: "text", transcript: null, clarification: null, error: null, ...j.body }) }),
+    );
+  }
 
+  await sendNote(page, ws, `Naya kisaan ${name}, 20 crate tamatar laya`);
   await expect(page.getByTestId("job-parked")).toContainText("Waiting · not created yet");
   await expect(page.getByTestId("job-parked")).toContainText(`Arrival 20 crate Tomato from ${name}`);
-  const partyCard = page.locator('[data-testid="job-draft"][data-kind="party_create"]');
-  await partyCard.getByTestId("draft-confirm").click();
-  await expect(partyCard.getByTestId("job-draft-status")).toContainText("Saved");
+  await expect(page.getByTestId("clarification-question")).toContainText("Which village");
+  await expect(page.getByTestId("recorded")).toHaveCount(0);
 
-  // The backend now creates the parked arrival for the confirmed farmer; the card refetch must pick it up.
+  // The answer: the server patches and records the farmer, then creates and records the waiting arrival.
+  const patched = await api<{ id: string; revision: number; preview_hash: string; status: string; preview: Record<string, unknown> }>(page, ws, "PATCH", `/api/drafts/${party.id}`, { expected_revision: party.revision, patch: { locality: "Baldi (fictional)" } });
+  expect(patched.status).toBe(200);
+  const partyRes = (await confirmViaApi(page, ws, patched.body)) as { receipt: { short_ref: string } };
   const farmer = await findParty(page, ws, name);
   const lot = await createDraft(page, ws, "/api/lots/drafts", { farmer_id: farmer.id, crop: "Tomato", quantity: "20", unit: "crate", advance_context: { kind: "none" }, transport_paise: "0" });
-  state.body = { ...state.body, draft_ids: [party.id, lot.id], drafts: [...(state.body["drafts"] as unknown[]), { id: lot.id, kind: "lot_intake", status: "awaiting_confirmation", revision: lot.revision, summary: "Arrival" }], parked: [] };
-
-  const lotCard = page.locator('[data-testid="job-draft"][data-kind="lot_intake"]');
-  await expect(lotCard).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId("job-parked")).toHaveCount(0);
-  await expect(lotCard.getByTestId("job-draft-status")).toHaveText("Not saved yet");
-  await lotCard.getByTestId("draft-confirm").click();
-  await expect(lotCard.getByTestId("job-draft-status")).toContainText("Saved");
+  const lotRes = (await confirmViaApi(page, ws, lot)) as { receipt: { short_ref: string } };
+  jobs[1]!.body = {
+    stage: "recorded",
+    state: "recorded",
+    reply: "Recorded 2 entries.",
+    drafts: [],
+    draft_ids: [party.id, lot.id],
+    parked: [],
+    recorded: [
+      { draft_id: party.id, kind: "party_create", receipt_ref: partyRes.receipt.short_ref, party: name },
+      { draft_id: lot.id, kind: "lot_intake", receipt_ref: lotRes.receipt.short_ref, party: name, crop: "Tomato", quantity: "20", unit: "crate" },
+    ],
+  };
+  await page.getByLabel("What happened?").fill("Baldi gaon");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const recorded = page.getByTestId("recorded").first();
+  await expect(recorded).toBeVisible();
+  await expect(recorded.locator('[data-testid="recorded-row"], [data-testid="recorded-card"]')).toHaveCount(2);
+  await expect(recorded).toContainText("Tomato · 20 crates");
+  await expect(recorded).toContainText(lotRes.receipt.short_ref);
 });
 
 test("an issued statement from a note shows with a working Download PDF", async ({ page }) => {
@@ -120,7 +151,7 @@ test("one transport question for several lots shows the waiting lots as chips, n
   await expectNoAxeViolations(page, "transport question");
 });
 
-test("correction and merge cards show their impact preview open, with Confirm and Cancel", async ({ page }) => {
+test("a voice correction shows as a recorded row; an owner merge stays a card with its impact preview open", async ({ page }) => {
   const ws = await openSample(page);
   const salim = await findParty(page, ws, "Salim Traders");
   const opening = await createAndConfirm(page, ws, "/api/opening-balances/drafts", {
@@ -133,6 +164,7 @@ test("correction and merge cards show their impact preview open, with Confirm an
   const receiptId = (opening.receipt as { id?: string } | null | undefined)?.id;
   expect(receiptId, "opening balance receipt id").toBeTruthy();
   const amendment = await createDraft(page, ws, "/api/amendments/drafts", { target_id: receiptId, action: "reverse", reason: "Entered twice (fictional)" });
+  const amendRes = (await confirmViaApi(page, ws, amendment)) as { receipt: { short_ref: string } };
 
   const a = await createAndConfirm(page, ws, "/api/parties/drafts", { display_name: `Dup Buyer ${uniqueSuffix()}`, roles: ["buyer"], description: "Shop A (fictional)" });
   const b = await createAndConfirm(page, ws, "/api/parties/drafts", { display_name: `Dup Buyer ${uniqueSuffix()}`, roles: ["buyer"], description: "Shop A, same person (fictional)" });
@@ -142,27 +174,23 @@ test("correction and merge cards show their impact preview open, with Confirm an
     body: {
       stage: "drafted",
       state: "awaiting_confirmation",
-      reply: "2 drafts ready (not saved yet): a correction and a merge.",
+      reply: "Correction recorded. Merging two people needs your tap.",
       draft_ids: [amendment.id, merge.id],
-      drafts: [
-        { id: amendment.id, kind: "amendment", status: amendment.status, revision: amendment.revision, summary: "Correction" },
-        { id: merge.id, kind: "party_merge", status: merge.status, revision: merge.revision, summary: "Merge" },
-      ],
+      drafts: [{ id: merge.id, kind: "party_merge", status: merge.status, revision: merge.revision, summary: "Merge" }],
+      recorded: [{ draft_id: amendment.id, kind: "amendment", receipt_ref: amendRes.receipt.short_ref, summary: "Correction", party: "Salim Traders", amount_paise: "650000" }],
     },
   });
   await sendNote(page, ws, "Salim ka purana baaki do baar likha gaya, hata do; aur dono Dup Buyer ek hi hain");
 
-  for (const kind of ["amendment", "party_merge"]) {
-    const card = page.locator(`[data-testid="job-draft"][data-kind="${kind}"]`);
-    await expect(card).toBeVisible();
-    await expect(card.getByTestId("job-draft-kind")).toHaveText(kind === "amendment" ? "Correction" : "Merge");
-    await expect(card.getByTestId("job-draft-details")).toHaveAttribute("open", "");
-    await expect(card.getByText("Impact preview")).toBeVisible();
-    await expect(card.getByTestId("draft-confirm")).toBeVisible();
-    await expect(card.getByTestId("draft-cancel")).toBeVisible();
-  }
-  await expectNoAxeViolations(page, "correction and merge cards");
+  const correction = page.locator('[data-testid="recorded-row"], [data-testid="recorded-card"]').filter({ hasText: "Correction" });
+  await expect(correction).toContainText(amendRes.receipt.short_ref);
+  await expect(page.locator('[data-testid="job-draft"][data-kind="amendment"]')).toHaveCount(0);
   const mergeCard = page.locator('[data-testid="job-draft"][data-kind="party_merge"]');
+  await expect(mergeCard.getByTestId("job-draft-kind")).toHaveText("Merge");
+  await expect(mergeCard.getByTestId("job-draft-details")).toHaveAttribute("open", "");
+  await expect(mergeCard.getByText("Impact preview")).toBeVisible();
+  await expect(mergeCard.getByTestId("draft-confirm")).toBeVisible();
+  await expectNoAxeViolations(page, "correction row and merge card");
   await mergeCard.getByTestId("draft-cancel").click();
   await expect(mergeCard.getByTestId("job-draft-status")).toContainText("Cancelled");
 });

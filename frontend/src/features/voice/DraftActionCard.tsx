@@ -10,30 +10,15 @@ import { idempotencyKeyFor } from "../../lib/idempotency";
 import { DraftExtension } from "../sales/draftExtensions";
 import { hasDraftExtension } from "../sales/draftKinds";
 import { GenericPreviewFields } from "../sales/GenericPreviewFields";
+import { KIND_LABELS } from "./kindLabels";
 
 /** Owner reviews (corrections, merges, day close) show their impact preview without an extra tap. */
 const OPEN_BY_DEFAULT = new Set(["amendment", "party_merge", "day_close"]);
+
+/** D41: the only draft kinds that still need an explicit Confirm tap on the Speak screen. */
+const TAP_CONFIRM_KINDS = new Set(["party_merge"]);
 import { useWorkspace } from "../../state/workspace";
 
-const KIND_LABELS: Record<string, string> = {
-  party_create: "New person",
-  lot_intake: "Lot arrival",
-  lot_arrival: "Another delivery",
-  opening_balance: "Earlier balance",
-  sale: "Sale",
-  collection: "Money received",
-  payout: "Payment to farmer",
-  advance: "Advance",
-  cost_payment: "Labour / transport paid",
-  settlement: "Settlement",
-  lot_return: "Stock return",
-  lot_carry: "Carry forward",
-  lot_close: "Close lot",
-  day_close: "Close the day",
-  amendment: "Correction",
-  party_merge: "Merge",
-  document_delivery: "Send statement",
-};
 
 function errorText(error: unknown): string {
   if (!(error instanceof ApiError)) return "Something went wrong. Nothing was saved.";
@@ -53,7 +38,7 @@ function errorText(error: unknown): string {
   }
 }
 
-/** One draft from a voice note: what it is, that it is not saved, and explicit Confirm / Cancel taps (D40). */
+/** One open draft from a voice note. D41: normally it is waiting for an answer; an owner merge keeps Confirm / Cancel. */
 export function DraftActionCard({ draftId, onSettled }: { draftId: string; onSettled?: () => void }) {
   const ws = useWorkspace();
   const queryClient = useQueryClient();
@@ -115,6 +100,8 @@ export function DraftActionCard({ draftId, onSettled }: { draftId: string; onSet
   const open = d.status === "awaiting_confirmation" || d.status === "blocked";
   const missing = d.preview.missing_fields ?? [];
   const expired = open && new Date(d.expires_at).getTime() < now;
+  // D41: entries are recorded by the server; only an owner merge (irreversible) keeps an explicit tap here.
+  const tapToConfirm = TAP_CONFIRM_KINDS.has(d.kind);
   const canConfirm = d.status === "awaiting_confirmation" && d.can_confirm && missing.length === 0 && !expired && d.workspace_id === ws.workspaceId;
   const statusLabel = saved
     ? `Saved · receipt ${d.receipt?.short_ref ?? ""}`
@@ -124,9 +111,11 @@ export function DraftActionCard({ draftId, onSettled }: { draftId: string; onSet
         ? "Replaced by a newer version"
         : expired || d.status === "expired"
           ? "Expired · nothing saved"
-          : missing.length
-            ? "Needs more details · not saved yet"
-            : "Not saved yet";
+          : !tapToConfirm && open
+            ? "Needs your answer"
+            : missing.length
+              ? "Needs more details · not saved yet"
+              : "Not saved yet";
 
   return (
     <div
@@ -149,8 +138,10 @@ export function DraftActionCard({ draftId, onSettled }: { draftId: string; onSet
         <p className="mt-1 text-sm text-stone-800">
           Missing: {missing.join(", ").replace(/_/g, " ")}. Say it in a new note, e.g. “rate teen sau tees”.
         </p>
+      ) : open && !tapToConfirm ? (
+        <p className="mt-1 text-sm text-stone-700">Answer the question above by voice; it is recorded as soon as it is complete.</p>
       ) : open ? (
-        <p className="mt-1 text-sm text-stone-600">Need a change? Say a correction, e.g. “rate teen sau tees”.</p>
+        <p className="mt-1 text-sm text-stone-600">Check the impact below. This cannot be undone, so it needs your tap.</p>
       ) : null}
       <details className="mt-2 rounded-lg border border-stone-200 bg-white px-3" open={OPEN_BY_DEFAULT.has(d.kind) || undefined} data-testid="job-draft-details">
         <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-brand-900">
@@ -172,12 +163,12 @@ export function DraftActionCard({ draftId, onSettled }: { draftId: string; onSet
         </div>
       ) : null}
       <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-        {open && !expired ? (
+        {open && !expired && tapToConfirm ? (
           <Button onClick={() => confirm.mutate(d)} disabled={!canConfirm} loading={confirm.isPending} loadingText="Saving…" data-testid="draft-confirm">
             Confirm
           </Button>
         ) : null}
-        {open ? (
+        {open && tapToConfirm ? (
           <Button variant="danger" onClick={() => cancel.mutate()} loading={cancel.isPending} loadingText="Cancelling…" data-testid="draft-cancel">
             Cancel
           </Button>

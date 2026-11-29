@@ -25,6 +25,7 @@ the app refuses to start unless `APP_SECRET` is set to a non-default value of at
 | `OTP_PHONE_HOURLY_LIMIT` | `5` | OTP requests per phone per rolling hour. |
 | `OTP_IP_HOURLY_LIMIT` | `20` | OTP requests per client IP per rolling hour. |
 | `SAMPLE_SESSION_RATE_LIMIT_PER_HOUR` | `20` | Sample sessions per client IP per rolling hour (must be > 0). E2E runs may raise it. The older name `SAMPLE_IP_HOURLY_LIMIT` is still accepted; if both are set, this one wins. |
+| `VOICE_AUTO_RECORD` | `true` | D41: complete, unambiguous voice/typed drafts are confirmed server-side through the shared confirm controller (deterministic idempotency key `auto:<draft>:<revision>`). Incomplete or ambiguous notes get a question instead. Party merge always needs an explicit tap; day close auto-confirms only without blockers. `false` leaves every draft as a card to confirm. |
 | `SESSION_TTL_DAYS` | `30` | Web session lifetime. |
 | `GEMINI_API_KEY` | *(empty)* | Slice 1: only feeds `/api/config` `providers.model.configured`. |
 | `SARVAM_API_KEY` | *(empty)* | Slice 1: only feeds `providers.speech.configured`. |

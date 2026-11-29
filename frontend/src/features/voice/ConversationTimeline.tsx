@@ -78,7 +78,7 @@ function EventRow({ ev }: { ev: ConversationEvent }) {
         <div className="mr-8 rounded-xl border-2 border-amber-500 bg-white p-3">
           <p className="text-sm font-semibold">
             {b["resumed"] === true ? "Sale drafted after the new buyer was confirmed · " : ""}
-            {committed ? "Saved draft" : "Draft · not saved until you confirm"} {time}
+            {committed ? "Recorded" : "Waiting for your answer"} {time}
           </p>
           <p className="break-words">{str(b["summary"]) ?? str(b["kind"]) ?? "Draft"}</p>
           {id ? (

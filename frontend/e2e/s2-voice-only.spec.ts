@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { openSample, uniqueSuffix } from "./helpers";
-import { createDraft, createLot, findParty, expectNoAxeViolations } from "./s2-helpers";
+import { openSample } from "./helpers";
+import { createLot, findParty } from "./s2-helpers";
 
 /** Any Speak entry on a read-only screen (shared SpeakButton or the views section variant). */
 const SPEAK = '[data-testid="speak-button"], [data-testid^="speak-"]';
@@ -39,50 +39,4 @@ test("read-only screens offer Speak instead of manual create buttons", async ({ 
   }
   await page.locator(SPEAK).first().click();
   await page.waitForURL(/\/assistant\?hint=patti$/);
-});
-
-test("one note with several drafts: each card confirms separately; parked items are shown (job API mocked, drafts real)", async ({ page }) => {
-  const ws = await openSample(page);
-  const a = await createDraft(page, ws, "/api/parties/drafts", { display_name: `Vignesh ${uniqueSuffix()}`, roles: ["buyer"], description: "Shop 7 (fictional)" });
-  const b = await createDraft(page, ws, "/api/parties/drafts", { display_name: `Kishan ${uniqueSuffix()}`, roles: ["farmer"], locality: "Rampur (fictional)" });
-  const jobId = "00000000-0000-4000-8000-0000000000aa";
-  await page.route("**/api/messages/text", (route) =>
-    route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ source_id: "src-1", job_id: jobId, conversation_id: "conv-1", state: "received" }) }),
-  );
-  await page.route(`**/api/jobs/${jobId}`, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        job_id: jobId,
-        source_id: "src-1",
-        conversation_id: "conv-1",
-        kind: "text",
-        stage: "drafted",
-        state: "awaiting_confirmation",
-        transcript: null,
-        clarification: null,
-        error: null,
-        reply: "Two drafts are ready. Nothing is saved until you confirm each one.",
-        draft_ids: [a.id, b.id],
-        parked: [{ summary: "Sale: 10 crate to the new buyer", waiting_for: "the new buyer" }],
-      }),
-    }),
-  );
-  await page.goto(`/w/${ws}/assistant`);
-  await page.getByLabel("What happened?").fill("Naya kharidar Vignesh aur naya kisaan Kishan, aur Vignesh ko 10 crate");
-  await page.getByRole("button", { name: "Send", exact: true }).click();
-
-  const cards = page.getByTestId("job-draft");
-  await expect(cards).toHaveCount(2);
-  await expect(page.getByTestId("job-reply")).toContainText("Two drafts are ready");
-  await expect(page.getByTestId("job-parked")).toContainText("Will be created after you confirm the new buyer");
-  await expect(cards.nth(0).getByTestId("job-draft-status")).toHaveText("Not saved yet");
-  await expectNoAxeViolations(page, "assistant with draft cards");
-
-  await cards.nth(0).getByTestId("draft-confirm").click();
-  await expect(cards.nth(0).getByTestId("job-draft-status")).toContainText("Saved");
-  await expect(cards.nth(1).getByTestId("job-draft-status")).toHaveText("Not saved yet");
-  await cards.nth(1).getByTestId("draft-cancel").click();
-  await expect(cards.nth(1).getByTestId("job-draft-status")).toContainText("Cancelled");
 });

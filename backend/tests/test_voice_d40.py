@@ -6,9 +6,19 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+import pytest
+
 from tests.conftest import ApiClient, superuser_sql
 from tests.test_voice_pipeline import drain, fakes, market, send_text, status  # noqa: F401
 from tests.voice_fakes import FakeInterpreter
+
+
+@pytest.fixture(autouse=True)
+def _manual_confirm(request: pytest.FixtureRequest) -> None:
+    """These tests exercise draft cards; D41 auto-record has its own tests (test_voice_d41.py)."""
+    if "app" in request.fixturenames:
+        request.getfixturevalue("app").state.settings.voice_auto_record = False
+
 
 USER_SENTENCE = (
     "आज 3 फार्मर्स आए हैं, रमेश, विघ्नेश और गणेश। रमेश का 40 क्रेट टोमेटो है और विघ्नेश का 20 क्रेट टोमेटो है और "
@@ -206,10 +216,13 @@ async def test_statement_issue_has_no_economic_effect(owner: ApiClient, app: Any
 
 async def test_ten_instruction_cap_applies_to_all_intents(owner: ApiClient, app: Any, market: dict) -> None:
     calls = tuple(
-        ("propose_collection", {"buyer_query": "Salim", "amount_rupees": "10", "mode": "cash"}) for _ in range(11)
+        ("propose_collection", {"buyer_query": "Salim", "amount_rupees": str(10 + n), "mode": "cash"})
+        for n in range(11)
     )
     st = await run(owner, app, "gyarah collections", "req-d40-cap01", script_of(*calls))
-    assert st["stage"] == "clarification" and "split" in st["reply"] and st["drafts"] == []
+    # D42 runs entries one by one; after 10 the rest are refused and the user is asked to send them separately
+    assert st["stage"] == "clarification" and "At most 10 entries per note" in st["reply"]
+    assert len(st["drafts"]) == 10
 
 
 def transport_answer(**kwargs: Any) -> Any:

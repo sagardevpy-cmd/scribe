@@ -41,6 +41,67 @@ credit), `/api/reports/day-summary` (sales gross, commission, labour payable, bu
 with the same key returns the same receipt, a new key creates no second receipt, and the farmer count is unchanged.
 Drafts of an unexpected kind or with a mismatched payload are reported and cancelled, never confirmed.
 
+## D41 version of the script (auto-record; written 2026-11-30, not yet run)
+
+Under D41, the script never confirms, except one explicit owner confirm for `party_merge`. If a complete draft is
+still waiting for confirmation after 12 s, that is a FAIL ("NOT auto-recorded"). The script then confirms it only so
+the rest of the day can continue. Each record is checked twice: through its committed draft (payload and receipt) and
+through its `job.recorded[]` row (kind, receipt_ref, summary, plus amounts, quantity, rate and mode where relevant).
+After that come the same balance, report and stock checks. An unexpected auto-recorded entry is reversed through the
+HTTP undo and reported.
+
+Added steps:
+
+| Step | Note / action | Expected |
+|---|---|---|
+| 1 | 3 farmers + lots | 3 farmers + 3 lots recorded, zero confirms (per_lot: after one "सब का 0") |
+| 2b | "माफ़ करना, रमेश 40 नहीं, सिर्फ 15 क्रेट टमाटर लाया था" (20 already sold) | refused with a question, nothing recorded, lot unchanged (40 received / 20 available) |
+| 3b | "गणेश वाले टमाटर में से 5 क्रेट सुरेश ट्रेडर्स को उधार" (no rate) | a question, no receipt; the answer "450 रुपये क्रेट" records the sale 5×450 credit |
+| 4b | step 4's note re-sent inside the duplicate window | no second record, balances unchanged |
+| 4c | step 4's request replayed (same client_request_id) | same job id, `recorded[]` unchanged |
+| 5b–5c | ₹1000 UPI collection, then "pichli entry galat hai, hata do" | reversing amendment that targets that collection; due amount restored |
+| 5d–5e | ₹2000 bank collection, then `POST /api/workspaces/{id}/receipts/{draft_id}/undo` (twice) | 2xx; due amount restored; the second undo has no further effect; original kept |
+| 8e | merge | waits for the one explicit owner confirm |
+
+Scenario `pura-lot` (`--scenario pura-lot`; it is also part of the default `--scenario all`, in its own fresh
+business): step 1, then the real user note "ओ रमेश का पूरा क्रेट्स सेल हो गया … फार्मर को कितना देना है?".
+Expected, all with no taps and in this order (by receipt time):
+1. new buyer Farhan;
+2. the sale 40 × ₹400 = ₹16,000;
+3. the settlement of Ramesh's lot (fee ₹960, hamali ₹200, transport 0, net ₹14,840);
+4. a finalised patti created after the settlement receipt, whose net is ₹14,840.
+
+The final reply (job reply or the latest assistant event) must state ₹14,840, use a direction word
+(देना/payable/owe…), name Ramesh or the farmer, and contain no minus sign.
+
+### Scenario `user-guide` (TESTING.md step by step)
+
+`--scenario user-guide` follows `TESTING.md` in its own fresh business. Setup: commission paid by the farmer at 6%, no
+labour charge, no transport charge. The 15 lines are sent as natural Hindi notes. After each step the script checks
+the amounts in the "You should see" column, plus the balance and report checks against the independently computed
+book. Step 6 must ask for the rate and record nothing. The held draft stays open, and step 7's answer must record it.
+Step 1b: "माफ़ करना, गणेश 50 नहीं, 55 क्रेट लाया था।" must auto-record an amendment of Ganesh's arrival (replace the
+quantity with 55). The lot id stays the same, Ganesh still has one lot, the original arrival stays committed with its
+receipt, and the lot shows 55 received. Step 8 (changed by the lead after review) is a ₹5,000 cash payout to Ramesh; its preview must leave ₹10,040 payable.
+Steps 11–13 check the reply figures (₹3,250 with a receivable word; ₹3,760 with an estimate word; ₹22,250 / ₹1,335 /
+₹3,000 / ₹5,000), with no minus sign anywhere.
+
+TESTING.md checked against the real rules:
+
+| Step | TESTING.md | Real rules |
+|---|---|---|
+| 2 | net to Ramesh ₹15,040 (16,000 − 960) | ₹15,040 ✓ (no labour, so no hamali deduction) |
+| 4 | that sale is now ₹4,000 | ₹4,000 ✓, commission on Vignesh's lot is ₹240 (cumulative) |
+| 7 | sale ₹2,250 | ₹2,250 ✓, commission ₹135 |
+| 8 (old) | labour cost ₹100 | Could not be recorded: `cost_payment` only settles labour already owed ("Only ₹0.00 of labour is owed."), and with no labour charge nothing is owed. The lead replaced this step. |
+| 8 (new) | payout ₹5,000; Ramesh now owed ₹10,040 | ₹15,040 − ₹5,000 = ₹10,040 ✓ (taken from the payable, so not an advance) |
+| 11 | Suresh owes ₹3,250 | ₹3,250 ✓ |
+| 12 | Vignesh ₹3,760 (estimate) | ₹3,760 ✓ |
+| 13 | sales ₹22,250, commission ₹1,335, collected ₹3,000, paid out ₹5,000 | all ✓. The cash position is −₹2,000, because there is no opening cash, so any reply quoting it must use words, not a minus sign |
+| 1b | Ganesh's lot corrected to 55 | 55 ✓ (no labour charge, so the correction moves no money) |
+| 14 | Vignesh 12, Ganesh 50 carried | 12 ✓ (20 − 8), 50 ✓ (55 − 5) |
+| read-only | Farhan ₹16,000, Suresh ₹3,250, Ramesh owed ₹10,040 | all ✓ |
+
 ## Routing-guard verification, 2026-11-29 (separate stack `scribe-verify` on 18092, created 23:45 IST)
 
 This stack includes s2's routing guards: a sale that gets lost now produces a nudge or a notice, and a hamali note is

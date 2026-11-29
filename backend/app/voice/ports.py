@@ -40,6 +40,7 @@ class TurnInput:
     source_id: str
     text: str
     reply_to_draft_id: str | None = None
+    context: str = ""
 
 
 @dataclass

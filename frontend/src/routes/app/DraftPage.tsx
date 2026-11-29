@@ -242,6 +242,8 @@ function DraftView({ draft, refetch }: { draft: Draft; refetch: () => void }) {
   const candidates = draft.kind === "party_create" ? (draft.preview.candidates ?? []) : [];
   const needsChoice = candidates.length > 0 && !chosenNew && open;
   const missing = draft.preview.missing_fields ?? [];
+  // D41: voice entries are recorded by the server; only an owner merge (irreversible) is confirmed by tap.
+  const tapToConfirm = draft.kind === "party_merge" || draft.kind === "document_delivery";
   const canConfirm = open && !expired && !mismatch && draft.can_confirm && draft.status === "awaiting_confirmation" && missing.length === 0 && !needsChoice;
 
   return (
@@ -284,7 +286,7 @@ function DraftView({ draft, refetch }: { draft: Draft; refetch: () => void }) {
         </p>
       ) : null}
 
-      {needsChoice ? (
+      {needsChoice && tapToConfirm ? (
         <CandidateChooser
           candidates={candidates}
           busy={pickExisting.isPending}
@@ -305,11 +307,11 @@ function DraftView({ draft, refetch }: { draft: Draft; refetch: () => void }) {
       <EffectsList effects={draft.preview.effects ?? []} />
       <WarningsList warnings={draft.preview.warnings ?? []} />
 
-      {open && !needsChoice ? <VoiceCorrectionHint missing={missing} /> : null}
+      {open && (!needsChoice || !tapToConfirm) ? <VoiceCorrectionHint missing={missing} waiting={!tapToConfirm} /> : null}
 
       {draft.kind !== "party_create" ? <JournalTable lines={draft.preview.journal_lines ?? []} /> : null}
 
-      {open ? (
+      {open && tapToConfirm ? (
         <Card labelledBy="confirm-title" className="border-2 border-stone-300">
           <h2 id="confirm-title" className="sr-only">
             Confirm or cancel
@@ -404,12 +406,12 @@ function CandidateChooser({
   );
 }
 
-function VoiceCorrectionHint({ missing }: { missing: string[] }) {
+function VoiceCorrectionHint({ missing, waiting = false }: { missing: string[]; waiting?: boolean }) {
   const ws = useWorkspace();
   return (
     <Card className={missing.length ? "border-2 border-amber-500" : ""} labelledBy="voice-fix-title">
       <h2 id="voice-fix-title" className="text-lg font-bold">
-        {missing.length ? "A few details are missing" : "Need a change?"}
+        {missing.length ? "A few details are missing" : waiting ? "Waiting for your answer" : "Need a change?"}
       </h2>
       {missing.length ? (
         <ul className="mt-1 list-disc pl-5" data-testid="missing-fields">
@@ -419,7 +421,9 @@ function VoiceCorrectionHint({ missing }: { missing: string[] }) {
         </ul>
       ) : null}
       <p className="mt-2 text-stone-700" data-testid="voice-correction-hint">
-        Say a correction in the assistant, e.g. “rate teen sau tees”. A changed draft gets a new version to confirm.
+        {waiting
+          ? "Answer in the assistant by voice. It is recorded automatically as soon as it is complete; nothing here needs a tap."
+          : "Say a correction in the assistant, e.g. “rate teen sau tees”. A changed draft gets a new version to confirm."}
       </p>
       <Link to={ws.path("assistant")} className="mt-1 inline-flex min-h-11 items-center font-semibold text-brand-900 underline underline-offset-4">
         Open the assistant

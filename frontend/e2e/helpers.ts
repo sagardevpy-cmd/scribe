@@ -58,10 +58,32 @@ export async function startFarmerDraft(page: Page, workspaceId: string, farmer: 
   await expect(page.getByTestId("draft-status")).toBeVisible();
 }
 
+/**
+ * D41: complete voice entries are recorded by the server (same confirm controller), not by a tap.
+ * Tests reproduce that server step through the confirm API, then check the saved receipt in the UI.
+ */
 export async function confirmDraft(page: Page): Promise<void> {
-  const confirm = page.getByRole("button", { name: "Confirm and save" });
-  await expect(confirm).toBeEnabled();
-  await confirm.click();
+  const m = /\/w\/([^/]+)\/drafts\/([^/?#]+)/.exec(new URL(page.url()).pathname);
+  if (!m) throw new Error(`Not on a draft page: ${page.url()}`);
+  const [, ws, draftId] = m;
+  const status = await page.evaluate(
+    async ({ ws, draftId }) => {
+      const read = () => document.cookie.split("; ").find((c) => c.startsWith("ts_csrf="))?.split("=")[1];
+      if (!read()) await fetch("/api/config", { credentials: "include" });
+      const headers = { "Content-Type": "application/json", "X-Workspace-Id": ws!, "X-CSRF-Token": decodeURIComponent(read() ?? "") };
+      const d = (await (await fetch(`/api/drafts/${draftId}`, { credentials: "include", headers })).json()) as { revision: number; preview_hash: string };
+      const res = await fetch(`/api/drafts/${draftId}/confirm`, {
+        method: "POST",
+        credentials: "include",
+        headers,
+        body: JSON.stringify({ revision: d.revision, preview_hash: d.preview_hash, idempotency_key: crypto.randomUUID() }),
+      });
+      return res.status;
+    },
+    { ws, draftId },
+  );
+  expect(status, "server-side record (confirm API)").toBe(200);
+  await page.reload();
   await expect(page.getByRole("heading", { name: "Saved" })).toBeVisible();
 }
 

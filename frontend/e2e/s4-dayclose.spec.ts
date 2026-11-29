@@ -5,8 +5,8 @@ import { apiCall, createOpenLot } from "./s4-helpers";
 /** Any Speak entry on a read-only screen (shared SpeakButton or the views section variant). */
 const SPEAK = '[data-testid="speak-button"], [data-testid^="speak-"]';
 
-// D40: unsold stock and day close are decided by voice. The drafts the voice pipeline would create are made
-// through the draft API, shown on the assistant as cards (job API mocked), and confirmed with the card's Confirm tap.
+// D40/D41: unsold stock and day close are decided by voice and recorded by the server. The receipts are made
+// through the draft + confirm API (what the server does), and the assistant shows them (job API mocked).
 
 interface DraftLike {
   id: string;
@@ -14,7 +14,7 @@ interface DraftLike {
   preview: { pending_drafts?: { id: string }[] };
 }
 
-test("carry forward then close the day, both confirmed from assistant cards; day-close page is read-only", async ({ page }) => {
+test("carry forward then close the day are recorded and shown in the Recorded table; day-close page is read-only", async ({ page }) => {
   const ws = await openSample(page);
   const { lotId, lotRef } = await createOpenLot(page, ws, uniqueSuffix());
 
@@ -30,10 +30,25 @@ test("carry forward then close the day, both confirmed from assistant cards; day
   await expect(page.locator(SPEAK).first()).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
-  // "Ramesh ke bache crate kal ke liye rakho"
-  const carry = await apiCall<DraftLike>(page, "POST", `/api/lots/${lotId}/carry/drafts`, ws, {});
+  // D41: "bache crate kal ke liye rakho, phir aaj ka din band karo" — the server records both entries
+  // (reproduced here through the confirm API) and the assistant shows them in the Recorded table.
+  const carry = await apiCall<DraftLike & { revision: number; preview_hash: string }>(page, "POST", `/api/lots/${lotId}/carry/drafts`, ws, {});
   expect(carry.status, JSON.stringify(carry.body)).toBeLessThan(300);
-  const draftIds = [carry.body.id];
+  const carried = await apiCall<{ receipt: { short_ref: string } }>(page, "POST", `/api/drafts/${carry.body.id}/confirm`, ws, {
+    revision: carry.body.revision,
+    preview_hash: carry.body.preview_hash,
+    idempotency_key: `e2e-carry-${carry.body.id}`,
+  });
+  expect(carried.status, JSON.stringify(carried.body)).toBe(200);
+  const close = await apiCall<DraftLike & { revision: number; preview_hash: string }>(page, "POST", "/api/day-close/drafts", ws, {});
+  expect(close.status, JSON.stringify(close.body)).toBeLessThan(300);
+  const closed = await apiCall<{ receipt: { short_ref: string } }>(page, "POST", `/api/drafts/${close.body.id}/confirm`, ws, {
+    revision: close.body.revision,
+    preview_hash: close.body.preview_hash,
+    idempotency_key: `e2e-close-${close.body.id}`,
+  });
+  expect(closed.status, JSON.stringify(closed.body)).toBe(200);
+
   const jobId = "00000000-0000-4000-8000-0000000000dc";
   await page.route("**/api/messages/text", (route) =>
     route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ source_id: "src-dc", job_id: jobId, conversation_id: "conv-dc", state: "received" }) }),
@@ -42,27 +57,25 @@ test("carry forward then close the day, both confirmed from assistant cards; day
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ job_id: jobId, source_id: "src-dc", conversation_id: "conv-dc", kind: "text", stage: "drafted", state: "awaiting_confirmation", transcript: null, clarification: null, error: null, reply: null, draft_ids: [...draftIds] }),
+      body: JSON.stringify({
+        job_id: jobId, source_id: "src-dc", conversation_id: "conv-dc", kind: "text", stage: "recorded", state: "recorded", transcript: null, clarification: null, error: null,
+        reply: "Recorded 2 entries.", drafts: [], draft_ids: [carry.body.id, close.body.id],
+        recorded: [
+          { draft_id: carry.body.id, kind: "lot_carry", receipt_ref: carried.body.receipt.short_ref, summary: `Carry forward ${lotRef}` },
+          { draft_id: close.body.id, kind: "day_close", receipt_ref: closed.body.receipt.short_ref, summary: "Day closed" },
+        ],
+      }),
     }),
   );
-
   await page.goto(`/w/${ws}/assistant`);
   await page.getByLabel("What happened?").fill(`${lotRef} ke bache crate kal ke liye rakho, phir aaj ka din band karo`);
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  const carryCard = page.locator('[data-testid="job-draft"][data-kind="lot_carry"]');
-  await expect(carryCard).toBeVisible();
-  await carryCard.getByTestId("draft-confirm").click();
-  await expect(carryCard.getByTestId("job-draft-status")).toContainText("Saved");
-
-  // "aaj ka din band karo" — appears on the same note after the carry is confirmed.
-  const close = await apiCall<DraftLike>(page, "POST", "/api/day-close/drafts", ws, {});
-  expect(close.status, JSON.stringify(close.body)).toBeLessThan(300);
-  draftIds.push(close.body.id);
-  const closeCard = page.locator('[data-testid="job-draft"][data-kind="day_close"]');
-  await expect(closeCard).toBeVisible({ timeout: 15_000 });
-  await expect(closeCard.getByTestId("job-draft-details")).toHaveAttribute("open", "");
-  await closeCard.getByTestId("draft-confirm").click();
-  await expect(closeCard.getByTestId("job-draft-status")).toContainText("Saved");
+  const table = page.getByTestId("recorded");
+  await expect(table).toBeVisible();
+  await expect(table.locator('[data-testid="recorded-row"], [data-testid="recorded-card"]')).toHaveCount(2);
+  await expect(table).toContainText("Carry forward");
+  await expect(table).toContainText("Close the day");
+  await expect(page.getByTestId("draft-confirm")).toHaveCount(0);
 
   await page.goto(`/w/${ws}/day-close`);
   await expect(page.getByTestId("day-closed")).toBeVisible();

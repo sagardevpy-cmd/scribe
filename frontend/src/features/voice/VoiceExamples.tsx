@@ -9,6 +9,9 @@ export function VoiceExamples({ highlight }: { highlight: HintKey | null }) {
         What you can say
       </h2>
       <p className="text-sm text-stone-700">Speak naturally in Hindi or Hinglish. These are examples, not commands to memorise.</p>
+      <p className="mt-1 text-sm text-stone-800" data-testid="auto-record-note">
+        Complete entries are recorded automatically and shown in a table. To fix one, say “galat hai, hata do” or tap Undo on its row.
+      </p>
       <ul className="mt-3 grid gap-2 sm:grid-cols-2" data-testid="voice-examples">
         {VOICE_EXAMPLES.map((e) => {
           const on = e.key === highlight;

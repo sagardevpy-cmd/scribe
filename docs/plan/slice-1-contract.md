@@ -218,3 +218,33 @@ Frontend `DraftKind` union in `frontend/src/api/types.ts` is owned by s23-fronte
 - History filters `lot_id=` and `party_id=` (uuids; 404 if not in this business, 422 if malformed) can be combined with each other, with `kind` and with `date`. Without `date` they span all dates; the plain feed defaults `date` to today. Under either filter `totals` is null. `date` and `day_status` are null unless a date was given. `lot_id`/`party_id` echo the filter.
   - Lot history: arrivals, intake advance, sales, money rows linked to the lot (a cash-sale receipt; a cost payment only when it names the lot), settlement, return/carry/close, and amendments of any of those.
   - Party history: arrivals and lot events of the party's lots, sales as farmer or buyer, payments to or from the party, settlements, merges naming the party, and amendments of any of those (including opening balances). Opening balances themselves and `day_close` are not listed. Records of a party merged into this one are not folded in.
+
+## Undo a recorded entry (D41)
+
+`POST /api/workspaces/{workspace_id}/receipts/{draft_id}/undo` reverses one recorded entry. `draft_id` is the recorded entry's draft id, the same as `draft_id` in activity items and `receipt.draft_id`. The endpoint creates a reversing `amendment` (action `reverse`) and confirms it at once. The original stays on record, and the activity feed then shows it with `reversed: true` next to a `correction/amendment` item.
+
+- The workspace comes from the path, so no `X-Workspace-Id` header is needed. The request needs the `X-CSRF-Token` header like every POST, plus `Idempotency-Key: <8–150 chars>`.
+- The body is optional: `{"reason": "Entered twice"}`, 3–500 chars. The default reason is "Undo from the recorded entries".
+- It requires the same capability as a manual correction (`amend_finalised`: owner and trusted).
+- Response 200:
+
+```json
+{
+  "receipt": {"id": "uuid", "short_ref": "R-0012", "draft_id": "uuid", "kind": "amendment",
+              "business_event_id": "uuid", "summary": "…", "created_at": "…Z", "result": {}},
+  "draft": {"id": "uuid", "kind": "amendment", "status": "committed", "receipt": {}},
+  "undone": {"draft_id": "uuid", "receipt_id": "uuid", "receipt_ref": "R-0007", "kind": "sale",
+             "business_event_id": "uuid"},
+  "replayed": false
+}
+```
+
+- Retrying with the same `Idempotency-Key` returns the same reversal receipt with `replayed: true` and posts nothing.
+- Errors use the standard envelope:
+  - 422 `validation_failed`: the `Idempotency-Key` header is missing or malformed, or the `reason` is bad.
+  - 404 `not_found`: no recorded entry with that draft id in this business. This also covers another business's id.
+  - 403 `forbidden`: the user lacks `amend_finalised`.
+  - 409 `already_amended`: the entry was already undone or corrected.
+  - 409 `reversal_blocked`: later dependent entries exist (e.g. a collection allocated to the sale) or the lot is closed. `details.problems` lists the reasons.
+  - 409 `day_closed`: today's business day is already closed. No correction draft is left behind.
+  - 422 `validation_failed` with `details.fields.target_id`: the record type cannot be corrected. This includes an undo itself, party creation, lot carry/close and day close.

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openSample } from "./helpers";
+import { confirmDraft, openSample } from "./helpers";
 import { api, createDraft, createLot, findParty, routeAvailable } from "./s2-helpers";
 
 /** Any Speak entry on a read-only screen (shared SpeakButton or the views section variant). */
@@ -28,11 +28,10 @@ test("sale draft: preview, a correction makes a new version, confirm decreases s
   await expect(page.getByTestId("sale-stock-after")).toHaveText("28 crates");
   await expect(page.getByTestId("sale-buyer-due-after")).toContainText("₹4,080.00");
   await expect(page.getByText("Version 1")).toBeVisible();
-  await expect(page.getByTestId("voice-correction-hint")).toContainText("rate teen sau tees");
+  await expect(page.getByTestId("voice-correction-hint")).toBeVisible();
   await expect(page.getByLabel("Rate", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Confirm and save" })).toHaveCount(0);
   await expect(page.getByText("रमेश कुमार").first()).toBeVisible();
-  const confirmBox = await page.getByRole("button", { name: "Confirm and save" }).boundingBox();
-  expect(confirmBox?.height ?? 0, "confirm button touch target").toBeGreaterThanOrEqual(44);
 
   const patched = await api<{ revision: number }>(page, ws, "PATCH", `/api/drafts/${draft.id}`, { expected_revision: draft.revision, patch: { rate_rupees: "330" } });
   expect(patched.status).toBe(200);
@@ -40,14 +39,14 @@ test("sale draft: preview, a correction makes a new version, confirm decreases s
   await expect(page.getByText("Version 2")).toBeVisible();
   await expect(page.getByTestId("sale-gross")).toContainText("₹3,960.00");
 
-  const confirm = page.getByRole("button", { name: "Confirm and save" });
-  await expect(confirm).toBeEnabled();
-  await confirm.click();
-  await expect(page.getByRole("heading", { name: "Saved" })).toBeVisible();
+  // D41: the server records the complete entry (same confirm controller); the receipt then shows in the UI.
+  await confirmDraft(page);
   await expect(page.getByTestId("receipt-lot-stock")).toHaveText("28 crates");
   await expect(page.getByTestId("receipt-buyer-due")).toContainText("₹3,960.00");
 
   await page.goto(`/w/${ws}/lots/${lot.id}`);
   await expect(page.getByTestId("lot-detail-available")).toHaveText("28 crates");
   await expect(page.locator(SPEAK).first()).toBeVisible();
+  const speakBox = await page.locator(SPEAK).first().boundingBox();
+  expect(speakBox?.height ?? 0, "Speak touch target").toBeGreaterThanOrEqual(44);
 });

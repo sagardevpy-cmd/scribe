@@ -3,8 +3,13 @@ import { useEffect, useState, type FormEvent } from "react";
 import { candidateDescription, candidateLabel, isTerminalJob, transcriptText, type CandidateBrief, type Clarification, type DraftCandidate } from "../../api/voice";
 import { Alert, Button, Card, TextField } from "../../components/ui";
 import { DocumentDownload } from "../statements/DocumentDownload";
+import { useWorkspace } from "../../state/workspace";
 import { DraftActionCard } from "./DraftActionCard";
+import { RecordedTable } from "./RecordedTable";
 import { CLARIFY, FAILED, timelineSteps, useJob, type StepState } from "./jobState";
+
+/** Model-written replies (D42) may be Hindi in Devanagari; mark them so screen readers and fonts pick Hindi. */
+const DEVANAGARI = /[\u0900-\u097F]/;
 
 function StepIcon({ state }: { state: StepState }) {
   if (state === "done") return <span className="flex size-6 items-center justify-center rounded-full bg-brand-800 text-sm font-bold text-white" aria-hidden="true">✓</span>;
@@ -29,7 +34,10 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
   const data = job.data;
   const steps = timelineSteps(data, hasAudio);
   const transcript = transcriptText(data);
-  const draftIds = Array.from(new Set([...(data?.draft_ids ?? []), ...(data?.drafts ?? []).map((d) => d.id)]));
+  const recorded = data?.recorded ?? [];
+  const recordedIds = new Set(recorded.map((r) => r.draft_id));
+  // D41: recorded entries go in the table; only still-open drafts (questions, an owner merge) get cards.
+  const draftIds = Array.from(new Set([...(data?.draft_ids ?? []), ...(data?.drafts ?? []).map((d) => d.id)])).filter((id) => !recordedIds.has(id));
   const parked = data?.parked ?? [];
   // After a confirm, waiting drafts (e.g. an arrival for a just-confirmed farmer) appear on the job: refetch a few times.
   const refreshAfterDecision = () => {
@@ -41,9 +49,17 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
   const failed = FAILED.has(state) || data?.stage === "rejected" || data?.stage === "failed";
   const queryClient = useQueryClient();
   const terminalNow = isTerminalJob(data?.state, data?.stage);
+  const ws = useWorkspace();
+  const recordedCount = data?.recorded?.length ?? 0;
   useEffect(() => {
     if (terminalNow) void queryClient.invalidateQueries({ queryKey: ["draft"] });
   }, [terminalNow, queryClient]);
+  useEffect(() => {
+    if (recordedCount > 0) {
+      void queryClient.invalidateQueries({ queryKey: ["workspace", ws.workspaceId] });
+      void queryClient.invalidateQueries({ queryKey: ["views", ws.workspaceId] });
+    }
+  }, [recordedCount, queryClient, ws.workspaceId]);
   const current = steps.find((s) => s.state === "active" || s.state === "failed") ?? steps[steps.length - 1];
 
   return (
@@ -65,7 +81,7 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
           </li>
         ))}
       </ol>
-      <p className="mt-2 text-sm text-stone-700">Received is not saved. Only a confirmed draft with a receipt is saved.</p>
+      <p className="mt-2 text-sm text-stone-700">Complete entries are recorded automatically; if anything is missing you will be asked.</p>
 
       {job.isError ? (
         <div className="mt-3">
@@ -85,10 +101,12 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
         </div>
       ) : null}
 
-      {data?.reply && !CLARIFY.has(state) && !failed ? (
+      {data?.reply && !failed && data.reply.trim() !== (data.clarification?.question ?? "").trim() ? (
         <div className="mt-3 rounded-xl border border-stone-300 bg-white p-3" data-testid="job-reply">
           <p className="text-sm font-semibold text-stone-700">TradeScribe</p>
-          <p className="break-words">{data.reply}</p>
+          <p className="text-base leading-relaxed break-words whitespace-pre-line" lang={DEVANAGARI.test(data.reply) ? "hi" : undefined}>
+            {data.reply}
+          </p>
         </div>
       ) : null}
 
@@ -145,6 +163,8 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
         </ul>
       ) : null}
 
+      <RecordedTable items={recorded} />
+
       {draftIds.length > 0 ? (
         <ul className="mt-3 flex flex-col gap-2">
           {draftIds.map((id) => (
@@ -185,8 +205,23 @@ function ClarificationBox({
     if (text.trim()) onAnswer(text.trim());
   };
   return (
-    <div className="mt-3 rounded-xl border-2 border-amber-500 bg-amber-50 p-3" data-testid="clarification">
-      <p className="text-lg font-bold text-amber-950">{question}</p>
+    <div className="mt-3 rounded-xl border-2 border-amber-500 bg-amber-50 p-4" data-testid="clarification" role="group" aria-label="Question from the assistant">
+      <p className="text-sm font-bold tracking-wide text-amber-900 uppercase">Needs your answer</p>
+      <p className="mt-1 text-xl font-bold break-words whitespace-pre-line text-amber-950" data-testid="clarification-question" lang={/[\u0900-\u097F]/.test(question) ? "hi" : undefined}>
+        {question}
+      </p>
+      <button
+        type="button"
+        onClick={() => {
+          const mic = document.querySelector<HTMLButtonElement>('[data-testid="record-toggle"]');
+          mic?.scrollIntoView({ block: "center" });
+          mic?.focus();
+        }}
+        className="mt-3 inline-flex min-h-12 items-center gap-2 rounded-xl bg-brand-800 px-4 font-semibold text-white hover:bg-brand-900"
+        data-testid="answer-with-mic"
+      >
+        Answer with the mic
+      </button>
       {newBuyerFirst ? (
         <p className="mt-2 rounded-lg bg-white px-3 py-2 font-semibold" data-testid="confirm-new-buyer">
           Confirm the new buyer first (below). The sale will then be drafted automatically; nothing is saved until you confirm it.

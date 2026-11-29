@@ -18,7 +18,7 @@ from app.domain import drafts
 from app.errors import AppError
 from app.identity import Actor
 from app.voice.ingest import add_event
-from app.voice.replies import drafts_ready_text
+from app.voice.replies import drafts_ready_text, recorded_text
 
 JOB_KIND = "voice_resume"
 
@@ -165,10 +165,12 @@ async def resume_pending_sales(engine: AsyncEngine, settings: Settings, job: dic
         )
     for row in pending:
         actor = Actor(uid, UUID(int=0), row["actor_is_sample"], None, None, None)
-        await _resume_one(engine, ws, actor, row, party_id)
+        await _resume_one(engine, ws, actor, row, party_id, auto=settings.voice_auto_record)
 
 
-async def _resume_one(engine: AsyncEngine, ws: UUID, actor: Actor, row: dict[str, Any], party_id: str) -> None:
+async def _resume_one(
+    engine: AsyncEngine, ws: UUID, actor: Actor, row: dict[str, Any], party_id: str, *, auto: bool = False
+) -> None:
     kind, field = row["draft_kind"], row["party_field"]
     raw = {**row["sale_fields"], field: party_id}
     async with scoped_transaction(engine, workspace_id=ws, user_id=actor.user_id) as conn:
@@ -198,6 +200,12 @@ async def _resume_one(engine: AsyncEngine, ws: UUID, actor: Actor, row: dict[str
             if exc.status in (403, 404):
                 raise
             error = exc.message
+    receipt: dict[str, Any] | None = None
+    if draft is not None and auto:
+        from app.voice.autorecord import auto_confirm
+
+        res = await auto_confirm(engine, actor, ws, UUID(draft["id"]))
+        draft, receipt = res.draft, res.receipt
     async with scoped_transaction(engine, workspace_id=ws, user_id=actor.user_id) as conn:
         await execute(
             conn,
@@ -258,7 +266,11 @@ async def _resume_one(engine: AsyncEngine, ws: UUID, actor: Actor, row: dict[str
             row["conversation_id"],
             actor.user_id,
             "assistant",
-            {"text": "New party confirmed. " + drafts_ready_text([draft]), "generated": "server"},
+            {
+                "text": "New party saved. "
+                + (recorded_text([(draft, receipt)]) if receipt else drafts_ready_text([draft])),
+                "generated": "server",
+            },
             source_id=row["source_message_id"],
             logical_key=f"resume:{row['id']}",
         )

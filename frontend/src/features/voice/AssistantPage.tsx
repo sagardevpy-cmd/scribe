@@ -187,7 +187,7 @@ export function AssistantPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle sub="Say what happened — arrivals, sales, money, settlements, pattis, questions or closing the day. Each draft waits for your Confirm.">Speak</PageTitle>
+      <PageTitle sub="Say what happened — arrivals, sales, money, settlements, pattis, questions or closing the day. Complete entries are recorded automatically and shown as a table; if something is missing, the assistant asks.">Speak</PageTitle>
 
       {notConfigured ? (
         <Alert tone="warning" title="Voice notes can't be understood right now" live={false}>

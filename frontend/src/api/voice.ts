@@ -72,14 +72,63 @@ export interface JobStatus {
   /** Server-generated assistant text (never raw model output). */
   reply?: string | null;
   /** D40: every draft a note produced (ids also appear in draft_ids). */
-  drafts?: { id: UUID; kind?: string; status?: string; revision?: number; summary?: string | null }[];
+  drafts?: { id: UUID; kind?: string; status?: string; revision?: number; summary?: string | null; reason?: string | null; missing_fields?: string[] }[];
   /** Items waiting on another draft, e.g. a sale parked until a new buyer is confirmed. */
   parked?: { summary?: string | null; kind?: string; waiting_for?: string | null; waiting_for_draft_id?: UUID | null }[];
   /* documents: serial/type/revision/language; download goes through the documents API (no URL in the job). */
+  /** D41: entries the server recorded automatically from this note (receipts, not drafts). */
+  recorded?: RecordedItem[];
   /** Statements issued by this note. */
   documents?: { id: UUID; serial?: string; type?: string; revision?: number; language?: string; label?: string | null }[];
   received_at?: Timestamp;
   updated_at?: Timestamp;
+}
+
+export interface RecordedItem {
+  draft_id: UUID;
+  kind: string;
+  receipt_ref?: string | null;
+  summary?: string | null;
+  party?: string | null;
+  crop?: string | null;
+  quantity?: string | null;
+  unit?: string | null;
+  rate?: string | null;
+  amount_paise?: string | null;
+  payment_mode?: string | null;
+  undone?: boolean;
+}
+
+export interface UndoResult {
+  receipt: { id: UUID; short_ref: string; draft_id: UUID; kind: string };
+  undone: { draft_id: UUID; receipt_id: UUID; receipt_ref: string; kind: string; business_event_id: UUID };
+  replayed: boolean;
+}
+
+/** D41 Undo: posts a reversing correction for a recorded entry; the original stays in the history. */
+export async function undoReceipt(workspaceId: string, draftId: string, idempotencyKey: string): Promise<UndoResult> {
+  const headers: Record<string, string> = { Accept: "application/json", "Idempotency-Key": idempotencyKey };
+  const token = await csrfToken();
+  if (token) headers["X-CSRF-Token"] = token;
+  let response: Response;
+  try {
+    response = await fetch(`/api/workspaces/${encodeURIComponent(workspaceId)}/receipts/${encodeURIComponent(draftId)}/undo`, {
+      method: "POST",
+      headers,
+      credentials: "include",
+    });
+  } catch {
+    throw new ApiError(0, "network_error", "Could not reach TradeScribe. Press Undo again; it will not undo twice.");
+  }
+  const text = await response.text();
+  let body: unknown;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = null;
+  }
+  if (!response.ok) throw parseErrorBody(response.status, body);
+  return body as UndoResult;
 }
 
 export interface SendTextRequest {
@@ -97,8 +146,8 @@ export interface ConversationEvent {
   created_at: Timestamp;
 }
 
-const TERMINAL_STATES: ReadonlySet<string> = new Set(["awaiting_confirmation", "clarification", "answered", "too_long", "rejected", "failed"]);
-const TERMINAL_STAGES: ReadonlySet<string> = new Set(["drafted", "clarification", "answered", "rejected", "failed"]);
+const TERMINAL_STATES: ReadonlySet<string> = new Set(["awaiting_confirmation", "clarification", "answered", "recorded", "too_long", "rejected", "failed"]);
+const TERMINAL_STAGES: ReadonlySet<string> = new Set(["drafted", "clarification", "answered", "recorded", "rejected", "failed"]);
 
 export function isTerminalJob(state: JobState | undefined, stage?: JobStage): boolean {
   return (state !== undefined && TERMINAL_STATES.has(state)) || (stage !== undefined && TERMINAL_STAGES.has(stage));

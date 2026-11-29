@@ -86,17 +86,27 @@ async def golden_script(turn: TurnInput, tools: ToolScope) -> str:
 class FakeInterpreter:
     """FAKE interpreter: runs a scripted sequence of real tool calls against the trusted ToolScope."""
 
-    def __init__(self, script: Script = golden_script, errors: list[ProviderError] | None = None):
+    def __init__(
+        self, script: Script = golden_script, errors: list[ProviderError] | None = None, *, model_reply: bool = False
+    ):
         self.script = script
         self.errors = list(errors or [])
         self.turns: list[TurnInput] = []
+        # D42: by default the fake writes no final reply, so the server's own summary is used (these tests check
+        # server mechanics); model_reply=True returns the script's text as the model-written reply.
+        self.model_reply = model_reply
 
     async def interpret(self, turn: TurnInput, tools: ToolScope) -> Interpretation:
         self.turns.append(turn)
         if self.errors:
             raise self.errors.pop(0)
         reply = await self.script(turn, tools)
-        return Interpretation(reply_text=reply, model="fake-interpreter", latency_ms=1, raw={"synthetic": True})
+        return Interpretation(
+            reply_text=reply if self.model_reply else "",
+            model="fake-interpreter",
+            latency_ms=1,
+            raw={"synthetic": True},
+        )
 
 
 def extra_scope_script(other_workspace: str, other_lot_ref: str) -> Script:
@@ -117,14 +127,14 @@ def extra_scope_script(other_workspace: str, other_lot_ref: str) -> Script:
 
 
 async def many_sales_script(turn: TurnInput, tools: ToolScope) -> str:
-    for _ in range(11):
+    for n in range(11):
         await tools.propose_sale(
             farmer_query="Ramesh",
             crop="tamatar",
             buyer_query="Salim",
             quantity="1",
             unit="crate",
-            rate_rupees="100",
+            rate_rupees=str(100 + n),
             payment_mode="credit",
         )
     return "Eleven sales."

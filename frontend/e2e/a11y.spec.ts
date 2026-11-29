@@ -36,7 +36,7 @@ test("workspace screens have no axe violations", async ({ page }) => {
   }
 
   await startFarmerDraft(page, ws, { name: `Axe Farmer ${uniqueSuffix()}`, locality: "Testpur" });
-  await expect(page.getByRole("button", { name: "Confirm and save" })).toBeVisible();
+  await expect(page.getByTestId("draft-status")).toBeVisible();
   await expectNoViolations(page, "party draft preview");
 });
 

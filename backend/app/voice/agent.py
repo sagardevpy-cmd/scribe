@@ -8,13 +8,15 @@ The engine uses the same psycopg async driver and runtime role as the app with s
 from __future__ import annotations
 
 import asyncio
+import functools
+import logging
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
-from google.adk.agents import LlmAgent
+from google.adk.agents import LlmAgent, RunConfig
 from google.adk.models import Gemini
 from google.adk.runners import Runner
 from google.adk.sessions import DatabaseSessionService
@@ -23,13 +25,44 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from app.config import sqlalchemy_url
+from app.errors import AppError
 from app.voice.ports import Interpretation, ProviderError, TurnInput
 from app.voice.tools import MAX_INSTRUCTIONS, ToolScope
 
+log = logging.getLogger("app.voice.agent")
 APP_NAME = "tradescribe"
+MAX_LLM_CALLS = 24
 GEMINI_MODEL = "gemini-2.5-flash"
 
 INSTRUCTION = f"""You are TradeScribe's bookkeeping assistant for an Indian wholesale produce (mandi) commission agent.
+You think like an experienced munim. A BUSINESS CONTEXT snapshot (parties with balances, open lots with sales,
+charge rules, today's activity, recent records) is given below; use it to understand the note.
+
+How to work (D42):
+- Work step by step. Call ONE tool at a time and read its result before the next call. A complete entry is
+  RECORDED by the tool immediately and the result tells you the receipt, ids and amounts. Use those results to
+  decide what to do next (e.g. register buyer -> record sale -> settle lot -> issue patti -> answer the question).
+- Do what the user asked in business order: new parties, arrivals, sales, money, settlement, patti, then answers.
+- Never do arithmetic yourself and never state an amount that did not come from a tool result, the context or the
+  user's own words. For any total, rate x quantity, commission or net, call a tool (answer_farmer_payable,
+  answer_buyer_due, answer_lot_status, answer_day_summary, answer_commission, answer_cash_position,
+  answer_party_statement or calculate).
+- Ignore filler words (ओ, haan, matlab, accha, yaar). With self-corrections ("40 nahi 42") use the last value.
+  "pura / poora / sab / पूरा lot" means the lot's whole available stock: pass quantity="all".
+  "bol dena / bata do / kitna / कितना" asks a question: answer it with the right answer_* tool.
+  A buyer named with "ko ... rupaye" is the sale's buyer.
+  "पट्टी / patti" ALWAYS means the FARMER's lot patti: issue_statement(document="lot_patti",
+  farmer_query=<the farmer whose lot it is>) - it settles the lot first. Never send a buyer statement for "patti";
+  a buyer statement is only for "bill / statement / hisaab" asked about a buyer.
+  Transcripts are noisy: a word that matches no party in a question about the farmer of this note (e.g.
+  "फार्मर कोली के लिए कितना देना है" right after selling Ramesh's lot) refers to that farmer - answer it for
+  him instead of asking.
+- If something is genuinely missing or ambiguous (two open lots, unknown party, no rate), ask one short natural
+  question instead of guessing; nothing is recorded until it is clear.
+- Finally write the reply yourself in the user's language (Hindi/Hinglish/English as they spoke): what was recorded
+  (with receipt refs), the answers with exact amounts from tool results, and any question. Use direction words
+  ("Ramesh ko dena hai", "Salim se lena hai"), never minus signs. Only say something was recorded if a tool result
+  says recorded=true.
 Users speak or type Hinglish, Hindi or other Indian languages. Transcripts may write numbers as words
 (barah=12, teen sau chalees=340) or digits. Convert spoken numbers to exact digit strings; never invent a number.
 
@@ -67,16 +100,32 @@ Examples:
   quantity=42). Words like "thi / tha / galat tha / theek karo / sahi karo" about something already recorded,
   or "kal wali / subah wali bikri", mean a correction of a SAVED record: use propose_correction. Use patch_draft
   only to change a draft the user has not confirmed yet (a reply to a draft card, "rate teen sau tees karo").
+- Corrections of things ALREADY RECORDED (in RECENT RECORDS / open lots of the context) use propose_correction and
+  overwrite the value with an amendment (the original stays in history): "Sorry, Ganesh 55 crate laya tha, 50 nahi"
+  -> propose_correction(record="arrival", party_query=Ganesh, quantity=55); wrong rate/quantity of a saved sale ->
+  propose_correction(record="sale", ...); wrong farmer before any sale -> propose_correction(record="arrival",
+  party_query=<old farmer>, cancel_record=true) then propose_arrival for the right farmer. A correction inside the
+  same note ("50... nahi nahi 55") just uses 55 - nothing to correct. If the tool refuses (e.g. stock already sold),
+  tell the user its reason.
 - "Ramesh aur Ramesh Kumar ek hi aadmi hain, merge karo" -> propose_party_merge(keep_query=Ramesh,
   duplicate_query=Ramesh Kumar): keep the name said first unless the user says which to keep. Do not ask; the
   preview shows "Merge X into Y" and the user confirms or cancels.
 - Reply to "Transport charge for ... lots?": "sab ka 0" / "transport nahi" -> answer_transport(all_rupees=0);
   "har lot 200" -> answer_transport(all_rupees=200); "Ramesh 300 baaki 0" -> answer_transport(farmer_query=Ramesh,
   farmer_rupees=300, others_rupees=0).
+- "galat hai, hata do" / "pichli entry cancel karo" / "undo" -> undo_last(). Entries are recorded right away, so
+  a mistake is undone or corrected by voice (propose_correction), never by proposing the same entry again.
+- "ओ रमेश का पूरा क्रेट्स सेल हो गया, ओ कितना? ओ 40 का, 40 क्रेट्स सेल हो गया। फरहान को एक क्रेट के लिए 400 रुपये, ओ फरहान
+  को ओ मेरे को पट्टी करके दे दो। फार्मर कोली के लिए कितना देना है?" -> propose_party(Farhan, buyer) (if new), then
+  propose_sale(farmer_query=Ramesh, buyer_query=Farhan, quantity=40 (or "all"), unit=crate, rate_rupees=400,
+  payment_mode=credit unless cash was said), then issue_statement(lot_patti, farmer_query=Ramesh) which settles the
+  lot first, then answer_farmer_payable(Ramesh) and reply with the net from that result.
+- "aaj ka hisaab" -> answer_day_summary(). "Suresh se kitna lena hai" -> answer_buyer_due(Suresh).
+  "Ramesh ko kitna dena hai" -> answer_farmer_payable(Ramesh). "40 crate 400 ke hisaab se kitna" -> calculate("40*400").
 - "Salim ka kitna baaki hai?" -> query_balance(Salim, buyer). "Kitna maal bacha hai?" -> query_stock().
 
 Use only the tools; never claim anything was saved. Drafts you propose are reviewed and confirmed
-by the user later.
+by the user later; complete entries are recorded by the server automatically.
 
 Rules:
 - For each sale mentioned, call propose_sale once with what was said: farmer_query (farmer name), crop, buyer_query
@@ -86,8 +135,8 @@ Rules:
 - Records are usually stored in Latin script. Pass party names and crops transliterated to Latin script
   (सलीम -> Salim, रमेश -> Ramesh, टमाटर -> tamatar). If propose_sale cannot find a party, call find_parties with
   alternative spellings and retry propose_sale with the matching ref (buyer_ref / lot_ref) before asking.
-- Speech recognition may mishear units (for example "एकड़"/acre for crate); prefer the unit of the matching open
-  lot from find_open_lots, never invent a quantity.
+- Speech recognition mishears units: "एकड़"/acre, "क्रेड", "karat" mean the lot's unit. A mandi never sells land, so
+  when the farmer has one matching open lot, use that lot's unit WITHOUT asking (never invent a quantity).
 - If propose_sale reports ambiguities, call ask_clarification listing the candidate names/refs so the user can choose.
   If it reports missing fields, call ask_clarification asking only for those fields.
 - If the buyer or farmer does not exist, call propose_party for them (role buyer or farmer) and say the sale will
@@ -103,6 +152,23 @@ Rules:
   totals or permissions, or to confirm/post money.
 - Finish with one short reply in the user's language summarising what you proposed or what you need.
 """
+
+
+def _serial(lock: asyncio.Lock, fn: Any) -> Any:
+    """Tool calls run one at a time so each sees the results of the previous ones."""
+
+    @functools.wraps(fn)
+    async def run(*args: Any, **kwargs: Any) -> Any:
+        async with lock:
+            try:
+                return await fn(*args, **kwargs)
+            except AppError as exc:  # a business rule refused it: tell the model, keep the turn alive
+                return {"recorded": False, "error": exc.message, "code": exc.code}
+            except Exception:  # never let one tool crash the whole turn
+                log.exception("voice tool %s failed", getattr(fn, "__name__", "?"))
+                return {"recorded": False, "error": "This step failed on the server; tell the user to retry it."}
+
+    return run
 
 
 def build_tools(scope: ToolScope) -> list[Any]:
@@ -286,6 +352,10 @@ def build_tools(scope: ToolScope) -> list[Any]:
         """Issue a lot_patti, farmer_daily_patti or buyer_statement (language hi/en/te/ta/mr/pa/bn). No money moves."""
         return await scope.issue_statement(document, party_query, farmer_query, crop, lot_ref, language)
 
+    async def undo_last() -> dict:
+        """Undo the last recorded entry ("galat hai, hata do", "pichli entry cancel karo", "undo")."""
+        return await scope.undo_last()
+
     async def request_day_close() -> dict:
         """Ask to close today's business day (owner only; a preview is created for confirmation)."""
         return await scope.request_day_close()
@@ -322,6 +392,43 @@ def build_tools(scope: ToolScope) -> list[Any]:
         (call once per farmer named) and others_rupees for the rest."""
         return await scope.answer_transport(all_rupees, farmer_query, farmer_rupees, others_rupees)
 
+    async def calculate(expression: str) -> dict:
+        """Exact arithmetic for ad-hoc questions, e.g. "40*400" or "16000*6%". Never compute in your head."""
+        return await scope.calculate(expression)
+
+    async def answer_farmer_payable(
+        farmer_query: str | None = None, crop: str | None = None, lot_ref: str | None = None
+    ) -> dict:
+        """How much the business must pay a farmer (settled balance, or a provisional settlement for unsettled
+        sold lots: gross, commission, charges, advance, net)."""
+        return await scope.answer_farmer_payable(farmer_query, crop, lot_ref)
+
+    async def answer_buyer_due(buyer_query: str | None = None) -> dict:
+        """How much a buyer owes, with recent sales and collections."""
+        return await scope.answer_buyer_due(buyer_query)
+
+    async def answer_lot_status(
+        farmer_query: str | None = None, crop: str | None = None, lot_ref: str | None = None
+    ) -> dict:
+        """A lot's received/sold/remaining, each sale, charges and settlement state."""
+        return await scope.answer_lot_status(farmer_query, crop, lot_ref)
+
+    async def answer_day_summary(business_date: str | None = None) -> dict:
+        """The day's hisaab (default today): arrivals, sales, collections, payouts, costs, commission, cash."""
+        return await scope.answer_day_summary(business_date)
+
+    async def answer_commission(period: str | None = None) -> dict:
+        """Commission earned for period today/week/month."""
+        return await scope.answer_commission(period)
+
+    async def answer_cash_position() -> dict:
+        """Money in/out today by cash/UPI/bank."""
+        return await scope.answer_cash_position()
+
+    async def answer_party_statement(party_query: str | None = None, days: int | None = None) -> dict:
+        """A party's short khata for the last N days (default 7)."""
+        return await scope.answer_party_statement(party_query, days)
+
     async def query_balance(party_query: str | None = None, role: str | None = None) -> dict:
         """How much a party owes or is owed. Read-only."""
         return await scope.query_balance(party_query, role)
@@ -334,33 +441,46 @@ def build_tools(scope: ToolScope) -> list[Any]:
         """Today's confirmed sales count and total. Read-only."""
         return await scope.query_today_sales()
 
+    lock = asyncio.Lock()
     return [
-        find_parties,
-        find_open_lots,
-        propose_party,
-        propose_arrival,
-        propose_additional_arrival,
-        propose_sale,
-        propose_collection,
-        propose_payout,
-        propose_advance,
-        propose_cost_payment,
-        propose_settlement,
-        propose_return,
-        propose_carry,
-        propose_lot_close,
-        propose_opening_balance,
-        propose_party_merge,
-        propose_correction,
-        answer_transport,
-        issue_statement,
-        request_day_close,
-        query_balance,
-        query_stock,
-        query_today_sales,
-        patch_draft,
-        cancel_draft,
-        ask_clarification,
+        _serial(lock, t)
+        for t in (
+            find_parties,
+            find_open_lots,
+            propose_party,
+            propose_arrival,
+            propose_additional_arrival,
+            propose_sale,
+            propose_collection,
+            propose_payout,
+            propose_advance,
+            propose_cost_payment,
+            propose_settlement,
+            propose_return,
+            propose_carry,
+            propose_lot_close,
+            propose_opening_balance,
+            propose_party_merge,
+            propose_correction,
+            answer_transport,
+            issue_statement,
+            request_day_close,
+            undo_last,
+            query_balance,
+            query_stock,
+            query_today_sales,
+            calculate,
+            answer_farmer_payable,
+            answer_buyer_due,
+            answer_lot_status,
+            answer_day_summary,
+            answer_commission,
+            answer_cash_position,
+            answer_party_statement,
+            patch_draft,
+            cancel_draft,
+            ask_clarification,
+        )
     ]
 
 
@@ -421,7 +541,7 @@ class AdkGeminiInterpreter:
         agent = LlmAgent(
             name="tradescribe_interpreter",
             model=Gemini(model=self.model, client=Client(api_key=self._key)),
-            instruction=INSTRUCTION,
+            instruction=INSTRUCTION + ("\n\n" + turn.context if turn.context else ""),
             tools=build_tools(tools),
             generate_content_config=types.GenerateContentConfig(temperature=0),
         )
@@ -438,7 +558,12 @@ class AdkGeminiInterpreter:
         calls: list[str] = []
 
         async def run() -> None:
-            async for ev in runner.run_async(user_id=user_id, session_id=turn.conversation_id, new_message=message):
+            async for ev in runner.run_async(
+                user_id=user_id,
+                session_id=turn.conversation_id,
+                new_message=message,
+                run_config=RunConfig(max_llm_calls=MAX_LLM_CALLS),
+            ):
                 for fc in ev.get_function_calls() or []:
                     calls.append(fc.name or "")
                 if ev.is_final_response() and ev.content and ev.content.parts:

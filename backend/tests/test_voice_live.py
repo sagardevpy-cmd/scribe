@@ -19,6 +19,13 @@ from tests.test_voice_pipeline import drain, market, send_text, status  # noqa: 
 from tests.voice_fakes import FIXTURES, GOLDEN_TEXT, tone_wav
 
 
+@pytest.fixture(autouse=True)
+def _manual_confirm(request: pytest.FixtureRequest) -> None:
+    """These tests exercise draft cards; D41 auto-record has its own tests (test_voice_d41.py)."""
+    if "app" in request.fixturenames:
+        request.getfixturevalue("app").state.settings.voice_auto_record = False
+
+
 async def drain_live(app: Any, providers: Providers, rounds: int = 3) -> None:
     """Live providers can time out or return 5xx; the pipeline schedules a retry, so allow a few rounds."""
     for _ in range(rounds):
@@ -163,7 +170,7 @@ async def test_live_three_farmers_then_sab_ka_zero_makes_all_lots_ready(
     from tests.test_voice_d40 import USER_SENTENCE
 
     first = await _live_turn(owner, app, USER_SENTENCE, "req-live-trans-1")
-    assert "Transport charge for" in first["reply"] and first["reply"].count("Transport charge for") == 1
+    assert first["clarification"]["missing_fields"] == ["transport_paise"], first["reply"]
     answer = await _live_turn(owner, app, "sab ka transport 0 hai", "req-live-trans-2")
     assert "answer_transport" not in answer["reply"]
     for d in first["drafts"]:
@@ -205,7 +212,7 @@ async def test_live_today_sales_after_amendment(owner: ApiClient, app: Any, mark
     assert r.status_code == 201, r.text
     assert (await owner.confirm(r.json())).status_code == 200
     st = await _live_turn(owner, app, "aaj ki total bikri kitni hui?", "req-live-today-1")
-    assert st["stage"] == "answered" and "Today's confirmed sales: 2, total ₹3,900.00." in st["reply"], st["reply"]
+    assert st["stage"] == "answered" and "3,900" in st["reply"] and "-₹" not in st["reply"], st["reply"]
 
 
 @needs_gemini
@@ -233,3 +240,84 @@ async def test_live_hamali_is_a_cost_payment(owner: ApiClient, app: Any, market:
         "20000",
         "cash",
     )
+
+
+@needs_gemini
+async def test_live_d41_three_farmers_recorded_without_taps(client_factory: Any, app: Any) -> None:
+    from tests.conftest import CHARGES
+    from tests.test_voice_d40 import USER_SENTENCE
+
+    app.state.settings.voice_auto_record = True
+    c = client_factory()
+    await c.login("+919812340002")
+    await c.create_workspace("Live No Transport", charges={**CHARGES, "transport": {"basis": "none"}})
+    st = await _live_turn(c, app, USER_SENTENCE, "req-live-d41-1")
+    counts = superuser_sql(
+        "SELECT kind, count(*) FROM confirmation_receipt WHERE workspace_id = %s GROUP BY kind ORDER BY kind", (c.ws,)
+    )
+    assert counts == [("lot_intake", 3), ("party_create", 3)], (counts, st["reply"])
+    assert st["drafts"] == [] and len(st["recorded"]) == 6
+
+
+async def _d42_workspace(client_factory: Any, phone: str) -> ApiClient:
+    from tests.conftest import CHARGES
+
+    c = client_factory()
+    await c.login(phone)
+    await c.create_workspace("Live Agent Traders", charges={**CHARGES, "transport": {"basis": "none"}})
+    return c
+
+
+@needs_gemini
+@pytest.mark.parametrize("attempt", [1, 2, 3])
+async def test_live_d42_farhan_note(client_factory: Any, app: Any, attempt: int) -> None:
+    from tests.test_voice_d42 import FARHAN_NOTE
+
+    app.state.settings.voice_auto_record = True
+    c = await _d42_workspace(client_factory, f"+91981234{attempt:04d}")
+    farmer = await c.create_party("Ramesh", ["farmer"], locality="Baldi")
+    await c.create_lot(farmer["id"], transport_paise=None)
+    st = await _live_turn(c, app, FARHAN_NOTE, f"req-live-farhan-{attempt}")
+    kinds = sorted(r["kind"] for r in st["recorded"])
+    assert kinds == ["party_create", "sale", "settlement"], (kinds, st["reply"])
+    sale = next(r for r in st["recorded"] if r["kind"] == "sale")
+    assert (sale["quantity"], sale["rate"], sale["party"]) == ("40", "400.00", "Farhan")
+    net = superuser_sql("SELECT net_paise FROM settlement WHERE workspace_id = %s", (c.ws,))[0][0]
+    from app.domain.draft_kinds import rupees
+
+    shown = rupees(int(net)).replace(".00", "")
+    assert shown.replace("₹", "") in st["reply"].replace(".00", ""), (shown, st["reply"])
+    assert "-₹" not in st["reply"]
+
+
+@needs_gemini
+@pytest.mark.parametrize("attempt", [1, 2, 3])
+async def test_live_d42_aaj_ka_hisaab(owner: ApiClient, app: Any, market: dict, attempt: int) -> None:  # noqa: F811
+    from tests.test_voice_d40 import _saved_sale
+
+    app.state.settings.voice_auto_record = True
+    await _saved_sale(owner, market["lot"]["id"], market["buyer"]["id"], "10")
+    st = await _live_turn(owner, app, "aaj ka hisaab batao", f"req-live-hisaab-{attempt}")
+    assert st["stage"] == "answered" and st["recorded"] == [], st["reply"]
+    assert "3,000" in st["reply"] or "3000" in st["reply"], st["reply"]
+
+
+@needs_gemini
+@pytest.mark.parametrize("attempt", [1, 2, 3])
+async def test_live_d42_buyer_due(owner: ApiClient, app: Any, market: dict, attempt: int) -> None:  # noqa: F811
+    from tests.test_voice_d40 import _saved_sale
+
+    app.state.settings.voice_auto_record = True
+    suresh = await owner.create_party("Suresh Traders", ["buyer"], locality="Azadpur")
+    await _saved_sale(owner, market["lot"]["id"], suresh["id"], "5")
+    st = await _live_turn(owner, app, "Suresh se kitna lena hai?", f"req-live-due-{attempt}")
+    assert st["recorded"] == [] and ("1,500" in st["reply"] or "1500" in st["reply"]), st["reply"]
+
+
+@needs_gemini
+@pytest.mark.parametrize("attempt", [1, 2, 3])
+async def test_live_d42_ambiguous_note_asks(owner: ApiClient, app: Any, market: dict, attempt: int) -> None:  # noqa: F811
+    app.state.settings.voice_auto_record = True
+    await owner.create_party("Salim", ["buyer"], locality="Okhla")
+    st = await _live_turn(owner, app, "Ramesh ka 10 crate Salim ko 300 rupaye udhaar", f"req-live-amb-{attempt}")
+    assert st["recorded"] == [] and st["stage"] == "clarification", st["reply"]

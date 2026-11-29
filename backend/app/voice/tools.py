@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.context import workspace_transaction
 from app.dayclose.merge import merged_away_ids
-from app.db import fetch_all, fetch_one
+from app.db import fetch_all, fetch_one, jsonb
 from app.domain.accounting import live
 from app.domain.draft_kinds import rupees
 from app.domain.lots import load_lots
@@ -68,6 +68,12 @@ _CROP_ALIASES = {
     "प्याज": "onion",
     "प्याज़": "onion",
 }
+REPEAT_WORDS = re.compile(
+    r"(do\s*baar|dobara|teen\s*baar|\bek\s*aur\b|\baur\s+\d+|another|twice|one\s*more|दो\s*बार|दोबारा|एक\s*और|और\s*\d+)",
+    re.IGNORECASE,
+)
+_PATTI = re.compile(r"(पट्टी|पत्ती|\bpatti\b|\bpatty\b)", re.IGNORECASE)
+_ALL_WORDS = {"all", "pura", "poora", "puura", "sab", "sabhi", "full", "whole", "पूरा", "पुरा", "सब", "सारा"}
 _NUM = re.compile(r"^\d+(\.\d+)?$")
 _WESTERN_GROUPED = re.compile(r"^\d{1,3}(,\d{3})+(\.\d+)?$")
 _INDIAN_GROUPED = re.compile(r"^\d{1,2}(,\d{2})*,\d{3}(\.\d+)?$")
@@ -264,6 +270,45 @@ def new_party_index(proposals: list[dict[str, Any]], query: str | None, role: st
     return hits[0] if len(hits) == 1 else None
 
 
+_CALC_OK = re.compile(r"^[\d\s.+\-*/()%]+$")
+
+
+def safe_calculate(expression: str) -> str:
+    """Evaluate + - * / with parentheses and 'n%' (= n/100) exactly; round to 2 decimals ROUND_HALF_UP."""
+    import ast
+    from decimal import ROUND_HALF_UP
+
+    expr = (expression or "").replace(",", "").replace("×", "*").replace("x", "*").replace("÷", "/").strip()
+    if not expr or len(expr) > 200 or not _CALC_OK.match(expr):
+        raise ValueError("Use only numbers and + - * / % ( ).")
+    expr = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"(\1/100)", expr)
+    tree = ast.parse(expr, mode="eval")
+
+    def ev(node: ast.AST) -> Decimal:
+        if isinstance(node, ast.Expression):
+            return ev(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
+            return Decimal(str(node.value))
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub | ast.UAdd):
+            v = ev(node.operand)
+            return -v if isinstance(node.op, ast.USub) else v
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add | ast.Sub | ast.Mult | ast.Div):
+            a, b = ev(node.left), ev(node.right)
+            if isinstance(node.op, ast.Add):
+                return a + b
+            if isinstance(node.op, ast.Sub):
+                return a - b
+            if isinstance(node.op, ast.Mult):
+                return a * b
+            if b == 0:
+                raise ValueError("Division by zero.")
+            return a / b
+        raise ValueError("Unsupported expression.")
+
+    value = ev(tree).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return format(value, "f")
+
+
 class ToolScope:
     def __init__(
         self,
@@ -281,10 +326,35 @@ class ToolScope:
         self._conversation_id = conversation_id
         self._reply_to_draft_id = reply_to_draft_id
         self._turn_text = turn_text
+        # D42: when set, a complete proposal is executed (drafted and, under D41, recorded) inside the tool call and
+        # the receipt is returned to the model, so the next call sees the real result.
+        self.executor: Any = None
+        self.results: list[dict[str, Any]] = []
         self.proposals: list[dict[str, Any]] = []
         self.clarifications: list[dict[str, Any]] = []
         self.rejected_fields: list[str] = []
         self.calls = 0
+
+    async def _execute(self, index: int, base: dict[str, Any]) -> dict[str, Any]:
+        proposal = self.proposals[index]
+        if self.executor is None or proposal.get("superseded"):
+            self.results.append(base)
+            return base
+        repeat = REPEAT_WORDS.search(self._turn_text or "")
+        if not repeat:
+            key = jsonb({"intent": proposal["intent"], "fields": proposal.get("fields")})
+            for q in self.proposals[:index]:
+                if q.get("executed") and jsonb({"intent": q["intent"], "fields": q.get("fields")}) == key:
+                    proposal["superseded"] = True
+                    out = {**base, **(q.get("execution") or {}), "note": "Same entry already handled in this note."}
+                    self.results.append(out)
+                    return out
+        execution = await self.executor(index)
+        if execution:
+            proposal["execution"] = execution
+        out = {**base, **(execution or {})}
+        self.results.append(out)
+        return out
 
     @property
     def instruction_count(self) -> int:
@@ -403,6 +473,8 @@ class ToolScope:
             fields["buyer_id"] = buyer["id"]
             fields["buyer_ref"] = buyer["short_ref"]
 
+        if quantity is not None and str(quantity).strip().lower() in _ALL_WORDS:
+            quantity = lot["available_quantity"] if lot is not None else None
         q = _exact_number(quantity)
         if quantity is None:
             missing.append("quantity")
@@ -457,14 +529,17 @@ class ToolScope:
         }
         self._supersede(replaces_proposal_index, status)
         self.proposals.append(proposal)
-        return {
-            "proposal_index": len(self.proposals) - 1,
-            "status": status,
-            "missing_fields": missing,
-            "ambiguities": ambiguities,
-            "problems": problems,
-            "resolved": {k: v for k, v in fields.items() if not k.endswith("_id")},
-        }
+        return await self._execute(
+            len(self.proposals) - 1,
+            {
+                "proposal_index": len(self.proposals) - 1,
+                "status": status,
+                "missing_fields": missing,
+                "ambiguities": ambiguities,
+                "problems": problems,
+                "resolved": {k: v for k, v in fields.items() if not k.endswith("_id")},
+            },
+        )
 
     async def propose_party(
         self,
@@ -533,14 +608,22 @@ class ToolScope:
                     name_skeleton(p["fields"].get("original_script_name") or ""),
                 )
             ):
-                return {"proposal_index": i, "status": p["status"], "note": "Already proposed in this note."}
+                return {
+                    "proposal_index": i,
+                    "status": p["status"],
+                    "note": "Already proposed in this note.",
+                    **(p.get("execution") or {}),
+                }
         self.proposals.append(proposal)
-        return {
-            "proposal_index": len(self.proposals) - 1,
-            "status": proposal["status"],
-            "existing_similar": [_party_brief(p) for p in existing],
-            "problems": problems,
-        }
+        return await self._execute(
+            len(self.proposals) - 1,
+            {
+                "proposal_index": len(self.proposals) - 1,
+                "status": proposal["status"],
+                "existing_similar": [_party_brief(p) for p in existing],
+                "problems": problems,
+            },
+        )
 
     # -- generic proposals ---------------------------------------------------------------------------------
 
@@ -584,7 +667,7 @@ class ToolScope:
             return {"ambiguous": [_lot_brief(x) for x in lots[:10]]}
         return {"unknown": True}
 
-    def _record(
+    async def _record(
         self,
         kind: str,
         fields: dict[str, Any],
@@ -612,14 +695,17 @@ class ToolScope:
         if party_field is not None:
             proposal["party_field"] = party_field
         self.proposals.append(proposal)
-        return {
-            "proposal_index": len(self.proposals) - 1,
-            "status": status,
-            "missing_fields": missing,
-            "ambiguities": ambiguities,
-            "problems": problems,
-            "waits_for_new_party": depends_on is not None,
-        }
+        return await self._execute(
+            len(self.proposals) - 1,
+            {
+                "proposal_index": len(self.proposals) - 1,
+                "status": status,
+                "missing_fields": missing,
+                "ambiguities": ambiguities,
+                "problems": problems,
+                "waits_for_new_party": depends_on is not None,
+            },
+        )
 
     def _apply_party(
         self,
@@ -751,7 +837,7 @@ class ToolScope:
         fields["advance_context"] = advance
         self._money("transport", transport_rupees, fields, missing, problems, required=False, out="transport_paise")
         self._money("labour", labour_rupees, fields, missing, problems, required=False, out="labour_flat_paise")
-        return self._record(
+        return await self._record(
             "lot_intake",
             fields,
             missing=missing,
@@ -788,7 +874,7 @@ class ToolScope:
             fields["quantity"] = q
         self._money("transport", transport_rupees, fields, missing, problems, required=False, out="transport_paise")
         self._money("labour", labour_rupees, fields, missing, problems, required=False, out="labour_flat_paise")
-        return self._record("lot_arrival", fields, missing=missing, ambiguities=ambiguities, problems=problems)
+        return await self._record("lot_arrival", fields, missing=missing, ambiguities=ambiguities, problems=problems)
 
     async def _party_money(
         self,
@@ -812,7 +898,7 @@ class ToolScope:
         self._money("amount", amount_rupees, fields, missing, problems)
         if with_mode:
             self._mode(mode, fields, missing, problems)
-        return self._record(
+        return await self._record(
             kind,
             fields,
             missing=missing,
@@ -874,7 +960,7 @@ class ToolScope:
             fields["category"] = cat
         self._money("amount", amount_rupees, fields, missing, problems)
         self._mode(mode, fields, missing, problems)
-        return self._record("cost_payment", fields, missing=missing, problems=problems)
+        return await self._record("cost_payment", fields, missing=missing, problems=problems)
 
     async def propose_settlement(
         self,
@@ -904,7 +990,7 @@ class ToolScope:
                 ambiguities,
                 problems,
             )
-        return self._record("settlement", fields, missing=missing, ambiguities=ambiguities, problems=problems)
+        return await self._record("settlement", fields, missing=missing, ambiguities=ambiguities, problems=problems)
 
     async def _lot_action(
         self,
@@ -929,7 +1015,7 @@ class ToolScope:
                 problems["quantity"] = _unreadable("quantity", quantity)
             else:
                 fields["quantity"] = q
-        return self._record(kind, fields, missing=missing, ambiguities=ambiguities, problems=problems)
+        return await self._record(kind, fields, missing=missing, ambiguities=ambiguities, problems=problems)
 
     async def propose_return(
         self,
@@ -1030,16 +1116,31 @@ class ToolScope:
                 ambiguities,
                 problems,
             )
+        if doc != "lot_patti" and _PATTI.search(self._turn_text or ""):
+            # "patti" is the farmer's lot patti: use the lot sold in this note when the model picked another doc
+            sold = [p for p in self.proposals if p["intent"] == "sale" and (p.get("fields") or {}).get("lot_id")]
+            if sold:
+                doc = "lot_patti"
+                fields = {"subject_id": sold[-1]["fields"]["lot_id"]}
+                missing, ambiguities, problems = [], {}, {}
         if doc:
             fields["type"] = doc
         if language in ("hi", "en", "te", "ta", "mr", "pa", "bn"):
             fields["language"] = language
-        return self._record("statement", fields, missing=missing, ambiguities=ambiguities, problems=problems)
+        return await self._record("statement", fields, missing=missing, ambiguities=ambiguities, problems=problems)
+
+    async def undo_last(self, **extra: Any) -> dict[str, Any]:
+        """Undo the user's most recent recorded entry in this conversation (server picks it; original kept)."""
+        self.calls += 1
+        self._note_extra(extra)
+        if any(p["intent"] == "undo" for p in self.proposals):
+            return {"status": "ready"}
+        return await self._record("undo", {})
 
     async def request_day_close(self, **extra: Any) -> dict[str, Any]:
         self.calls += 1
         self._note_extra(extra)
-        return self._record("day_close", {"business_date": today_kolkata().isoformat()})
+        return await self._record("day_close", {"business_date": today_kolkata().isoformat()})
 
     # -- read-only queries (deterministic server answers) ---------------------------------------------------
 
@@ -1137,7 +1238,7 @@ class ToolScope:
                 problems[label] = "No party with that name was found. Say the name again."
         if fields.get("target_party_id") and fields.get("target_party_id") == fields.get("source_party_id"):
             problems["duplicate_party"] = "Both names point to the same record; say the two different names."
-        return self._record("party_merge", fields, missing=missing, ambiguities=ambiguities, problems=problems)
+        return await self._record("party_merge", fields, missing=missing, ambiguities=ambiguities, problems=problems)
 
     async def propose_correction(
         self,
@@ -1171,7 +1272,7 @@ class ToolScope:
         fields: dict[str, Any] = {"reason": "Correction requested by voice note"}
         if kinds is None:
             missing.append("record")
-            return self._record("amendment", fields, missing=missing)
+            return await self._record("amendment", fields, missing=missing)
         replacement: dict[str, Any] = {}
         for key, raw in (("quantity", quantity), ("rate_rupees", rate_rupees)):
             if raw is not None:
@@ -1202,7 +1303,7 @@ class ToolScope:
             else:
                 problems["party"] = "No party with that name was found. Say the name again."
         if ambiguities or problems:
-            return self._record("amendment", fields, missing=missing, ambiguities=ambiguities, problems=problems)
+            return await self._record("amendment", fields, missing=missing, ambiguities=ambiguities, problems=problems)
         since = today_kolkata() - timedelta(days=1 if (day or "").lower() in ("kal", "yesterday") else 7)
         async with workspace_transaction(self._engine, self._actor, self._workspace_id) as (conn, _):
             rows = await fetch_all(
@@ -1236,7 +1337,7 @@ class ToolScope:
             ambiguities["record"] = [{"ref": r["short_ref"], "name": r["summary"]} for r in rows]
         else:
             problems["record"] = "I could not find a recent saved record matching that. Say the party and day again."
-        return self._record("amendment", fields, missing=missing, ambiguities=ambiguities, problems=problems)
+        return await self._record("amendment", fields, missing=missing, ambiguities=ambiguities, problems=problems)
 
     def _crop_in_text(self) -> str | None:
         text = normalize_text(self._turn_text or "")
@@ -1302,7 +1403,163 @@ class ToolScope:
                 if answer["others"] is not None:
                     p["fields"]["others"] = answer["others"]
                 return {"status": "ready", "answer": p["fields"]}
-        return self._record("transport_answer", answer, problems=problems)
+        return await self._record("transport_answer", answer, problems=problems)
+
+    # -- D42: exact arithmetic and server-computed answers ---------------------------------------------------
+
+    async def calculate(self, expression: str, **extra: Any) -> dict[str, Any]:
+        """Exact Decimal arithmetic (+ - * / and percent); money rounds ROUND_HALF_UP to the paisa."""
+        self.calls += 1
+        self._note_extra(extra)
+        try:
+            value = safe_calculate(expression)
+        except ValueError as exc:
+            out = {"error": str(exc)}
+        else:
+            out = {"expression": expression, "result": value}
+        self.results.append(out)
+        return out
+
+    def _lang_hi(self) -> bool:
+        text = self._turn_text or ""
+        if any("\u0900" <= ch <= "\u097f" for ch in text):
+            return True
+        words = set(re.findall(r"[a-z]+", text.lower()))
+        return bool(words & {"ka", "ki", "ko", "kitna", "hai", "baaki", "dena", "lena", "aaj", "hisaab", "batao"})
+
+    def _answered(self, out: dict[str, Any]) -> dict[str, Any]:
+        text = out.get("text_hi") if self._lang_hi() else out.get("text_en")
+        self.proposals.append(
+            {
+                "intent": "query",
+                "status": "answered",
+                "answer": text or "",
+                "fields": {},
+                "missing_fields": [],
+                "ambiguities": {},
+                "problems": {},
+                "data": out.get("data"),
+            }
+        )
+        result = {"answer": text, "data": out.get("data")}
+        self.results.append(result)
+        return result
+
+    async def _need(self, ref: dict[str, Any], label: str) -> dict[str, Any] | None:
+        if "id" in ref:
+            return None
+        if "ambiguous" in ref:
+            out = {"needs": label, "candidates": ref["ambiguous"]}
+        elif ref.get("missing"):
+            out = {"needs": label}
+        else:
+            out = {"needs": label, "problem": f"No {label} with that name was found."}
+        self.results.append(out)
+        return out
+
+    async def answer_farmer_payable(
+        self, farmer_query: str | None = None, crop: str | None = None, lot_ref: str | None = None, **extra: Any
+    ) -> dict[str, Any]:
+        from app.voice import answers
+
+        self.calls += 1
+        self._note_extra(extra)
+        ref = await self._party_ref(farmer_query, "farmer")
+        if need := await self._need(ref, "farmer"):
+            return need
+        lot_id = None
+        if crop or lot_ref:
+            lots = await answers.find_lots(
+                self._engine,
+                self._actor,
+                self._workspace_id,
+                farmer_query=farmer_query,
+                crop=_crop_name(crop),
+                lot_ref=lot_ref,
+            )
+            if len(lots) == 1:
+                lot_id = lots[0]["id"]
+        out = await answers.farmer_payable(self._engine, self._actor, self._workspace_id, ref["id"], lot_id)
+        return self._answered(out)
+
+    async def answer_buyer_due(self, buyer_query: str | None = None, **extra: Any) -> dict[str, Any]:
+        from app.voice import answers
+
+        self.calls += 1
+        self._note_extra(extra)
+        ref = await self._party_ref(buyer_query, "buyer")
+        if need := await self._need(ref, "buyer"):
+            return need
+        return self._answered(await answers.buyer_due(self._engine, self._actor, self._workspace_id, ref["id"]))
+
+    async def answer_lot_status(
+        self, farmer_query: str | None = None, crop: str | None = None, lot_ref: str | None = None, **extra: Any
+    ) -> dict[str, Any]:
+        from app.voice import answers
+
+        self.calls += 1
+        self._note_extra(extra)
+        lots = await answers.find_lots(
+            self._engine,
+            self._actor,
+            self._workspace_id,
+            farmer_query=farmer_query,
+            crop=_crop_name(crop),
+            lot_ref=lot_ref,
+        )
+        if len(lots) != 1:
+            out = {"needs": "lot", "candidates": lots[:10]} if lots else {"needs": "lot", "problem": "No such lot."}
+            self.results.append(out)
+            return out
+        return self._answered(await answers.lot_status(self._engine, self._actor, self._workspace_id, lots[0]["id"]))
+
+    async def answer_day_summary(self, business_date: str | None = None, **extra: Any) -> dict[str, Any]:
+        from datetime import date as _date
+
+        from app.voice import answers
+
+        self.calls += 1
+        self._note_extra(extra)
+        day = None
+        if business_date:
+            try:
+                day = _date.fromisoformat(business_date)
+            except ValueError:
+                day = None
+        return self._answered(await answers.day_summary(self._engine, self._actor, self._workspace_id, day))
+
+    async def answer_commission(self, period: str | None = None, **extra: Any) -> dict[str, Any]:
+        from app.voice import answers
+
+        self.calls += 1
+        self._note_extra(extra)
+        period = period if period in ("today", "week", "month") else "today"
+        return self._answered(await answers.commission(self._engine, self._actor, self._workspace_id, period))
+
+    async def answer_cash_position(self, **extra: Any) -> dict[str, Any]:
+        from app.voice import answers
+
+        self.calls += 1
+        self._note_extra(extra)
+        return self._answered(await answers.cash_position(self._engine, self._actor, self._workspace_id))
+
+    async def answer_party_statement(
+        self, party_query: str | None = None, days: int | None = None, **extra: Any
+    ) -> dict[str, Any]:
+        from app.voice import answers
+
+        self.calls += 1
+        self._note_extra(extra)
+        found = await self._parties(party_query or "", None)
+        exact = [p for p in found if _same_name(p, party_query or "")] or found
+        if len(exact) != 1:
+            out = {"needs": "party", "candidates": [_party_brief(p) for p in exact[:10]]}
+            self.results.append(out)
+            return out
+        n = days if isinstance(days, int) and 1 <= days <= 90 else 7
+        return self._answered(
+            await answers.party_statement_summary(self._engine, self._actor, self._workspace_id, exact[0]["id"], n)
+        )
 
     async def _open_drafts(self, ids: list[UUID] | None = None) -> list[dict[str, Any]]:
         """The actor's own open, unexpired drafts: by explicit ids, else those produced in this conversation."""
@@ -1430,6 +1687,10 @@ class ToolScope:
         }
 
     async def cancel_draft(self, **extra: Any) -> dict[str, Any]:
+        candidate, others = await self.resolve_target()
+        if candidate is None and not others:
+            # Nothing open: the entry was already recorded, so "cancel" means undo it.
+            return await self.undo_last(**extra)
         target, pending = await self._targeted("cancel", extra)
         if target is None:
             return {"status": "incomplete", "ambiguities": pending["ambiguities"], "problems": pending["problems"]}

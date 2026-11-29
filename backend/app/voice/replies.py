@@ -4,6 +4,7 @@ clarification wording that claims a save/record is replaced: only a real confirm
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 from typing import Any
 
 from app.domain.draft_kinds import rupees
@@ -12,8 +13,10 @@ NOT_SAVED_HI = "Draft taiyaar hai, abhi save nahi hua. Confirm karne par hi save
 NEUTRAL_QUESTION = "Please check the details and say the entry again."
 
 _SAVE_CLAIM = re.compile(
-    r"(\b(saved|recorded|posted|confirmed|committed|done)\b|record\s*(kar|kiya|ho)|save\s*(kar|kiya|ho)|"
-    r"\bho\s*(gaya|gayi|gyi|gya)\b|\bdarj\b|\bpakka\b|दर्ज|सेव|रिकॉर्ड|हो\s*गया|हो\s*गई|सेव\s*कर)",
+    r"(\b(saved|recorded|posted|confirmed|committed|done|added|noted|entered|stored|logged)\b|"
+    r"record\s*(kar|kiya|ho)|save\s*(kar|kiya|ho)|entry\s*(kar|ho)|\bkar\s*(di|diya|diye|li|liya|liye)\b|"
+    r"\blikh\s*(li|liya|di|diya|diye)\b|\bho\s*(gaya|gayi|gyi|gya|chuka|chuki|chuke)\b|\bdarj\b|\bpakka\b|"
+    r"दर्ज|सेव|रिकॉर्ड|हो\s*गया|हो\s*गई|हो\s*चुक|सेव\s*कर|लिख\s*(ली|लिया|दी|दिया)|कर\s*(दी|दिया|ली|लिया))",
     re.IGNORECASE,
 )
 _MODES = {"credit": "credit (udhaar)", "cash": "cash", "upi": "UPI", "bank": "bank"}
@@ -113,3 +116,116 @@ def turn_reply_text(actions: list[tuple[str, dict[str, Any]]]) -> str:
         elif action == "cancelled":
             parts.append(f"Draft cancelled: {_draft_line(d)}. Nothing was saved.")
     return " ".join(parts)
+
+
+def recorded_line(draft: dict[str, Any], receipt: dict[str, Any] | None) -> str:
+    """Server text for an entry that WAS recorded (only called with a real confirmation receipt)."""
+    line = _draft_line(draft)
+    party = ((receipt or {}).get("result") or {}).get("party") or {}
+    if draft.get("kind") == "party_create" and party.get("short_ref"):
+        line += f" ({party['short_ref']})"
+    ref = (receipt or {}).get("short_ref")
+    return f"{line}, receipt {ref}" if ref else line
+
+
+def recorded_text(items: list[tuple[dict[str, Any], dict[str, Any] | None]]) -> str:
+    if not items:
+        return ""
+    return "Recorded: " + "; ".join(recorded_line(d, r) for d, r in items) + "."
+
+
+# -- D42: tool results returned to the model, and the reply grounding validator --------------------------------
+
+
+def _money_view(value: Any) -> str:
+    paise = int(value)
+    text = rupees(abs(paise))
+    return text if paise >= 0 else f"{text} (reverse direction)"
+
+
+def execution_result(draft: dict[str, Any], receipt: dict[str, Any] | None) -> dict[str, Any]:
+    """What a tool returns to the model after carrying out a proposal: the real outcome, amounts in rupees."""
+    preview = draft.get("preview") or {}
+    out: dict[str, Any] = {
+        "recorded": receipt is not None,
+        "kind": draft["kind"],
+        "draft_id": draft["id"],
+        "status": "recorded" if receipt else draft["status"],
+        "summary": _draft_line(draft),
+    }
+    if receipt:
+        out["receipt_ref"] = receipt["short_ref"]
+        party = (receipt.get("result") or {}).get("party") or {}
+        if party:
+            out["party"] = {"id": party.get("id"), "ref": party.get("short_ref"), "name": party.get("display_name")}
+        lot = (receipt.get("result") or {}).get("lot") or {}
+        if lot:
+            out["lot"] = {"id": lot.get("id"), "ref": lot.get("short_ref")}
+    else:
+        out["still_needed"] = preview.get("missing_fields") or []
+    amounts = {
+        k.removesuffix("_paise"): _money_view(v)
+        for k, v in preview.items()
+        if k.endswith("_paise") and isinstance(v, int | str) and str(v).lstrip("-").isdigit()
+    }
+    if amounts:
+        out["amounts"] = amounts
+    for key in ("quantity", "unit", "rate_rupees", "stock_after", "payment_mode"):
+        if preview.get(key) is not None:
+            out[key] = preview[key]
+    return out
+
+
+_REF = re.compile(r"\b[A-Z]{1,3}-\d+\b")
+_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}[:/.]\d{2}(?:[:/.]\d{2,4})?\b")
+_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+_MINUS = re.compile(r"(?:^|[\s(₹])[-−–]\s*₹?\s*\d|₹\s*[-−–]\s*\d")
+
+
+def _canon(token: str) -> str | None:
+    t = token.replace(",", "")
+    try:
+        d = Decimal(t)
+    except Exception:
+        return None
+    return format(d.normalize(), "f") if d == d.to_integral_value() else format(d.quantize(Decimal("0.01")), "f")
+
+
+def numbers_in(text: str) -> set[str]:
+    text = _DATE.sub(" ", _REF.sub(" ", text or ""))
+    out = set()
+    for tok in _NUMBER.findall(text):
+        c = _canon(tok)
+        if c is not None:
+            out.add(c)
+    return out
+
+
+def allowed_numbers(snapshot: str, user_text: str, results: list[dict[str, Any]]) -> set[str]:
+    """Numbers the model may state: from the context snapshot, the user's own words, and this turn's tool results
+    (paise values are also allowed in rupees)."""
+    import json
+
+    allowed = numbers_in(snapshot) | numbers_in(user_text)
+    blob = json.dumps(results, ensure_ascii=False, default=str)
+    allowed |= numbers_in(blob)
+    for tok in re.findall(r'"[a-z_]*paise"\s*:\s*"?(-?\d+)"?', blob):
+        paise = abs(int(tok))
+        allowed.add(_canon(str(Decimal(paise) / 100)) or "")
+    return {a for a in allowed if a}
+
+
+def validate_reply(reply: str, allowed: set[str], committed: int) -> list[str]:
+    """Grounding validator for model-written replies. Returns problems (empty = acceptable)."""
+    problems: list[str] = []
+    text = (reply or "").strip()
+    if not text:
+        return ["empty reply"]
+    if _MINUS.search(text):
+        problems.append("minus sign in an amount (use words like 'lena hai' / 'dena hai')")
+    unknown = sorted(n for n in numbers_in(text) if n not in allowed and n not in {"0", "1"})
+    if unknown:
+        problems.append("numbers not found in tool results or context: " + ", ".join(unknown[:8]))
+    if committed == 0 and claims_save(text) and not re.search(r"(nahi|nahin|not|नहीं)", text, re.IGNORECASE):
+        problems.append("claims something was recorded but nothing was recorded in this turn")
+    return problems

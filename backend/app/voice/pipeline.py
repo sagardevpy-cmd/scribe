@@ -26,17 +26,32 @@ from app.artifacts import build_artifact_store
 from app.config import Settings
 from app.db import execute, fetch_all, fetch_one, jsonb, scoped_transaction
 from app.domain import drafts
+from app.domain.accounting import live
 from app.domain.draft_kinds import HANDLERS as DRAFT_HANDLERS
 from app.domain.normalize import normalize_text
 from app.errors import AppError
 from app.identity import Actor
+from app.voice.autorecord import auto_confirm, reverse_receipt
+from app.voice.context import build_snapshot
 from app.voice.ingest import add_event
 from app.voice.media import MAX_DURATION_MS, MediaError, normalise, sniff_audio
 from app.voice.ports import ProviderError, TurnInput
-from app.voice.replies import NEUTRAL_QUESTION, describe_proposal, guard_question, turn_reply_text
+from app.voice.replies import (
+    NEUTRAL_QUESTION,
+    allowed_numbers,
+    describe_proposal,
+    execution_result,
+    guard_question,
+    recorded_text,
+    turn_reply_text,
+    validate_reply,
+)
+from app.voice.replies import (
+    _draft_line as _draft_line_safe,
+)
 from app.voice.resume import issue_pending_documents, resume_pending_sales
 from app.voice.runtime import get_providers
-from app.voice.tools import MAX_INSTRUCTIONS, ToolScope, name_skeleton, new_party_index
+from app.voice.tools import MAX_INSTRUCTIONS, REPEAT_WORDS, ToolScope, name_skeleton, new_party_index
 
 log = logging.getLogger("app.voice")
 
@@ -144,10 +159,6 @@ def _farmer_name(draft: dict[str, Any]) -> str:
 
 
 PARTY_FIELDS = ("farmer_id", "buyer_id", "party_id")
-REPEAT_WORDS = re.compile(
-    r"(do\s*baar|dobara|teen\s*baar|\bek\s*aur\b|\baur\s+\d+|another|twice|one\s*more|दो\s*बार|दोबारा|एक\s*और|और\s*\d+)",
-    re.IGNORECASE,
-)
 
 
 def _party_identity(p: dict[str, Any], proposals: list[dict[str, Any]]) -> str | None:
@@ -629,6 +640,14 @@ class _Turn:
             reply_to_draft_id=src["reply_to_draft_id"],
             turn_text=text,
         )
+        actor = self.actor(src)
+
+        async def executor(index: int) -> dict[str, Any] | None:
+            return await self._execute_proposal(actor, src, scope, index)
+
+        scope.executor = executor
+        snapshot = await build_snapshot(self.engine, actor, self.workspace_id, src["conversation_id"])
+        turn = TurnInput(**{**turn.__dict__, "context": snapshot})
         lease_seconds = self.settings.gemini_timeout_seconds + 30
         await self.acquire_turn_lease(src["conversation_id"], lease_seconds)
         try:
@@ -641,6 +660,26 @@ class _Turn:
                 second = await providers.interpreter.interpret(retry, scope)
                 result.raw = {**result.raw, "nudge": nudge, "nudge_tool_calls": second.raw.get("tool_calls")}
                 routing_guard(scope, text, final=True)
+            allowed = allowed_numbers(snapshot, text, scope.results)
+            committed = sum(1 for p in scope.proposals if (p.get("execution") or {}).get("recorded"))
+            problems = validate_reply(result.reply_text, allowed, committed)
+            model_reply: str | None = result.reply_text.strip() if not problems else None
+            if problems and result.reply_text.strip():
+                fix = TurnInput(
+                    **{
+                        **turn.__dict__,
+                        "text": "[server check] Rewrite your last reply. Problems: "
+                        + "; ".join(problems)
+                        + ". Use only amounts from tool results; no minus signs; "
+                        "do not call tools again unless something is still missing.",
+                    }
+                )
+                again = await providers.interpreter.interpret(fix, scope)
+                allowed = allowed_numbers(snapshot, text, scope.results)
+                committed = sum(1 for p in scope.proposals if (p.get("execution") or {}).get("recorded"))
+                if not validate_reply(again.reply_text, allowed, committed):
+                    model_reply = again.reply_text.strip()
+                result.raw = {**result.raw, "reply_problems": problems}
         finally:
             await self.release_turn_lease(src["conversation_id"])
         interpretation = {
@@ -652,6 +691,7 @@ class _Turn:
             "rejected_fields": scope.rejected_fields,
             "raw": result.raw,
             "drafted": {},
+            "model_reply": model_reply,
         }
         return await self.advance(src, "interpreted", "processing", interpretation=interpretation)
 
@@ -659,7 +699,7 @@ class _Turn:
         interp = dict(src["interpretation"])
         proposals: list[dict[str, Any]] = interp["proposals"]
         active = [p for p in proposals if not p.get("superseded")]
-        if len(active) > MAX_INSTRUCTIONS:
+        if len(active) > MAX_INSTRUCTIONS and not any(p.get("executed") for p in proposals):
             q = (
                 f"This note has {len(active)} entries. Please split it into notes of at most "
                 f"{MAX_INSTRUCTIONS} entries; nothing was recorded."
@@ -683,13 +723,34 @@ class _Turn:
             draft = None
             action = "ready"
             intent = p["intent"]
-            if intent == "sale":
+            execution = p.get("execution") or {}
+            if p.get("executed"):
+                draft = await drafts.get_draft(self.engine, actor, UUID(p["executed"]), self.workspace_id)
+                action = {"patch": "updated", "cancel": "cancelled"}.get(intent, "ready")
+                if execution.get("document"):
+                    documents.append(execution["document"])
+                if execution.get("patti"):
+                    notes.append(execution["patti"])
+            elif execution.get("note") or execution.get("document"):
+                if execution.get("note"):
+                    notes.append(execution["note"])
+                if execution.get("document"):
+                    documents.append(execution["document"])
+                drafted[str(i)] = "noted"
+                continue
+            elif intent == "sale":
                 party = self._new_buyer_draft(p, proposals, drafted)
                 if party is not None:
                     question = await self._defer_sale(src, p, party)
                     drafted[str(i)] = "deferred"
                     interp["drafted"] = drafted
-                    questions.append(question)
+                    if "note" in question:
+                        notes.append(question["note"])
+                        parked.append(
+                            {"kind": "sale", "summary": question["note"], "waiting_for_draft_id": party["draft_id"]}
+                        )
+                    else:
+                        questions.append(question)
                     continue
                 draft, question = await self._sale(actor, p)
                 if question:
@@ -704,6 +765,13 @@ class _Turn:
             elif intent == "party_match":
                 notes.append(f"{p['matched']['name']} already exists ({p['matched']['ref']}); using that record.")
                 drafted[str(i)] = "noted"
+            elif intent == "undo":
+                note, question = await self._undo_last(actor, src)
+                if note:
+                    notes.append(note)
+                    drafted[str(i)] = "noted"
+                if question:
+                    questions.append(question)
             elif intent in ("query", "notice"):
                 notes.append(p["answer"])
                 drafted[str(i)] = "noted"
@@ -711,10 +779,26 @@ class _Turn:
                 settlement = await self._settle_for_patti(actor, src, p)
                 if settlement is not None:
                     draft = settlement
-                    notes.append("The patti will be issued automatically after you confirm the settlement.")
+                    notes.append(
+                        "The patti will be issued right after the settlement is recorded."
+                        if self.settings.voice_auto_record
+                        else "The patti will be issued automatically after you confirm the settlement."
+                    )
                     note, question, doc = None, None, None
                 else:
-                    note, question, doc = await self._statement(actor, p)
+                    try:
+                        note, question, doc = await self._statement(actor, p)
+                    except Exception:
+                        log.exception("statement rendering failed")
+                        note, question, doc = (
+                            None,
+                            {
+                                "question": "The patti could not be generated right now; please ask again in a moment.",
+                                "missing_fields": [],
+                                "server_text": True,
+                            },
+                            None,
+                        )
                 if note:
                     notes.append(note)
                     drafted[str(i)] = "noted"
@@ -815,9 +899,40 @@ class _Turn:
                 }
             )
         prefix = ""
+        recorded: list[tuple[dict[str, Any], dict[str, Any] | None]] = []
         if real_drafts:
             loaded = await self._load_drafts(actor, real_drafts)
-            prefix = turn_reply_text([(actions.get(d["id"], "ready"), d) for d in loaded])
+            still_open = loaded
+            if self.settings.voice_auto_record:
+                still_open = []
+                for d in loaded:
+                    res = await auto_confirm(self.engine, actor, self.workspace_id, UUID(d["id"]))
+                    if res.recorded:
+                        recorded.append((res.draft, res.receipt))
+                    else:
+                        still_open.append(res.draft)
+                        if res.reason in ("preview_changed", "stale_revision", "day_closed", "insufficient_stock"):
+                            questions.append(
+                                {
+                                    "question": f"{_draft_line_safe(res.draft)} could not be recorded "
+                                    f"({res.reason.replace('_', ' ')}); please check and say it again.",
+                                    "missing_fields": [],
+                                    "server_text": True,
+                                }
+                            )
+                        elif res.reason == "needs_explicit_confirmation":
+                            notes.append(
+                                f"{_draft_line_safe(res.draft)}: tap Confirm to apply it (it cannot be undone)."
+                            )
+            prefix = " ".join(
+                t
+                for t in (
+                    recorded_text(recorded),
+                    turn_reply_text([(actions.get(d["id"], "ready"), d) for d in still_open]) if still_open else "",
+                )
+                if t
+            )
+        notes_text = " ".join(notes)
         notes_text = " ".join(notes)
         if questions:
             merged = {
@@ -832,18 +947,92 @@ class _Turn:
             )
             if not all(q.get("server_text") for q in questions):
                 merged["question"] = guard_question(merged["question"], fallback)
-            if notes_text:
-                merged["question"] = f"{notes_text} {merged['question']}"
+            lead = " ".join(t for t in (recorded_text(recorded), notes_text) if t)
+            if lead:
+                merged["question"] = f"{lead} {merged['question']}"
+            if interp.get("model_reply"):
+                merged["server_question"] = merged["question"]
+                merged["question"] = interp["model_reply"]
             return await self._finish_clarification(src, merged, interp)
+        if not real_drafts and not notes and interp.get("model_reply"):
+            text = interp["model_reply"]
+            if interp.get("clarifications") or text.rstrip().endswith("?"):
+                known = [
+                    f
+                    for c in interp.get("clarifications") or []
+                    for f in c.get("missing_fields", [])
+                    if f in FIELD_LABELS
+                ]
+                return await self._finish_clarification(
+                    src, {"question": text, "missing_fields": known, "reason": "model_question"}, interp
+                )
+            await self.event(src, "assistant", {"text": text, "generated": "model_validated"}, "assistant")
+            interp["assistant_text"] = text
+            return await self.advance(src, "answered", "answered", interpretation=interp)
         if not real_drafts and not notes:
             q = "I could not find an entry in this note. Please say it again."
             return await self._finish_clarification(src, {"question": q, "missing_fields": [], "reason": "no_intent"})
         text = " ".join(t for t in (prefix, notes_text) if t)
-        await self.event(src, "assistant", {"text": text, "generated": "server"}, "assistant")
+        generated = "server"
+        if interp.get("model_reply"):
+            interp["server_text"] = text
+            text, generated = interp["model_reply"], "model_validated"
+        await self.event(src, "assistant", {"text": text, "generated": generated}, "assistant")
         interp["assistant_text"] = text
         if not real_drafts and not any(d == "deferred" for d in drafted.values()):
             return await self.advance(src, "answered", "answered", interpretation=interp)
-        return await self.advance(src, "drafted", "awaiting_confirmation", interpretation=interp)
+        state = "recorded" if recorded and len(recorded) == len(real_drafts) else "awaiting_confirmation"
+        return await self.advance(src, "drafted", state, interpretation=interp)
+
+    async def _undo_last(self, actor: Actor, src: dict[str, Any]) -> tuple[str | None, dict[str, Any] | None]:
+        """Reverse the most recent recorded entry of this conversation with an auto-confirmed amendment."""
+        async with self.scope() as conn:
+            row = await fetch_one(
+                conn,
+                """
+                SELECT r.id, r.short_ref, d.id AS draft_id FROM draft d
+                JOIN confirmation_receipt r ON r.draft_id = d.id
+                WHERE d.created_by = :uid AND d.status = 'committed' AND d.kind NOT IN ('amendment', 'party_merge',
+                      'day_close')
+                  AND d.id IN (SELECT unnest(s.draft_ids) FROM source_message s WHERE s.conversation_id = :conv)
+                  AND NOT EXISTS (SELECT 1 FROM draft a WHERE a.kind = 'amendment' AND a.status = 'committed'
+                                  AND a.payload->>'target_id' = CAST(r.id AS text))
+                ORDER BY r.created_at DESC LIMIT 1
+                """,
+                {"uid": self.user_id, "conv": src["conversation_id"]},
+            )
+        if row is None:
+            return None, {
+                "question": "There is no recorded entry to undo in this conversation.",
+                "missing_fields": [],
+                "server_text": True,
+            }
+        original = await drafts.get_draft(self.engine, actor, row["draft_id"], self.workspace_id)
+        try:
+            res = await reverse_receipt(self.engine, actor, self.workspace_id, row["id"], "Undo requested by voice")
+        except AppError as exc:
+            if exc.status == 403:
+                return None, {
+                    "question": "You don't have permission to undo recorded entries. Ask the owner.",
+                    "missing_fields": [],
+                    "server_text": True,
+                }
+            return None, {
+                "question": f"{_draft_line_safe(original)} cannot be undone by voice ({exc.message})",
+                "missing_fields": [],
+                "server_text": True,
+            }
+        if not res.recorded:
+            return None, {
+                "question": f"Undo of {row['short_ref']} needs a check: please say it again.",
+                "missing_fields": [],
+                "server_text": True,
+            }
+        return (
+            f"Undone: {_draft_line_safe(original)} ({row['short_ref']}). The original is kept with a reversal, "
+            f"receipt {res.receipt['short_ref'] if res.receipt else ''}.",
+            None,
+        )
 
     def _proposal_question(self, p: dict[str, Any]) -> dict[str, Any]:
         ambiguities = p.get("ambiguities") or {}
@@ -1053,6 +1242,8 @@ class _Turn:
             )
         what = describe_proposal(p["intent"], {**fields, "party_name": party.get("display_name")})
         name = party.get("display_name")
+        if self.settings.voice_auto_record:
+            return f"{what} will be recorded as soon as the new {role} {name} is saved."
         return f"After you confirm the new {role} {name}, this draft is created automatically: {what}."
 
     @staticmethod
@@ -1106,6 +1297,8 @@ class _Turn:
                     "fields": jsonb(fields),
                 },
             )
+        if self.settings.voice_auto_record:
+            return {"note": f"The sale will be recorded as soon as the new buyer {party['display_name']} is saved."}
         return {
             "question": (
                 f"First confirm the new buyer {party['display_name']}. The sale will be drafted automatically "
@@ -1154,6 +1347,165 @@ class _Turn:
 
     async def _load_drafts(self, actor: Actor, ids: list[str]) -> list[dict[str, Any]]:
         return [await drafts.get_draft(self.engine, actor, UUID(i), self.workspace_id) for i in ids]
+
+    async def _link_draft(self, src: dict[str, Any], draft: dict[str, Any]) -> None:
+        async with self.scope() as conn:
+            await execute(
+                conn,
+                "UPDATE source_message SET draft_ids = CASE WHEN CAST(:d AS uuid) = ANY(draft_ids) THEN draft_ids "
+                "ELSE array_append(draft_ids, CAST(:d AS uuid)) END, updated_at = now() WHERE id = :id",
+                {"d": draft["id"], "id": self.source_id},
+            )
+            await add_event(
+                conn,
+                self.workspace_id,
+                src["conversation_id"],
+                self.user_id,
+                "draft",
+                {
+                    "draft_id": draft["id"],
+                    "kind": draft["kind"],
+                    "status": draft["status"],
+                    "summary": (draft.get("preview") or {}).get("summary"),
+                },
+                source_id=self.source_id,
+                logical_key=f"draft:{draft['id']}",
+            )
+
+    async def _linked_same(self, kind: str, raw: dict[str, Any], occurrence: int = 0) -> UUID | None:
+        """A draft from an earlier attempt of THIS note with the same canonical payload (crash-retry safety)."""
+        try:
+            payload = DRAFT_HANDLERS[kind].normalize(raw)
+        except AppError:
+            return None
+        async with self.scope() as conn:
+            row = await fetch_one(
+                conn,
+                "SELECT d.id FROM draft d JOIN source_message s ON d.id = ANY(s.draft_ids) WHERE s.id = :src "
+                "AND d.kind = :kind AND d.payload = CAST(:p AS jsonb) ORDER BY d.created_at OFFSET :n LIMIT 1",
+                {"src": self.source_id, "kind": kind, "p": jsonb(payload), "n": occurrence},
+            )
+        return row["id"] if row else None
+
+    async def _execute_proposal(
+        self, actor: Actor, src: dict[str, Any], scope: ToolScope, index: int
+    ) -> dict[str, Any] | None:
+        """D42: carry out one complete proposal inside the tool call (draft, then auto-record under D41) and return
+        the real outcome to the model. Incomplete/ambiguous proposals are left for a question."""
+        p = scope.proposals[index]
+        intent = p["intent"]
+        if p.get("status") != "ready" or p.get("depends_on") is not None:
+            return None
+        if intent == "day_close":
+            return None  # drafted after the turn, when this note no longer counts as an in-flight message
+        executed = sum(1 for q in scope.proposals if q.get("executed"))
+        if executed >= MAX_INSTRUCTIONS:
+            p["status"] = "incomplete"
+            p["problems"] = {"limit": f"At most {MAX_INSTRUCTIONS} entries per note; send the rest in a new note."}
+            return {"recorded": False, "problem": p["problems"]["limit"]}
+        occurrence = sum(
+            1
+            for q in scope.proposals[:index]
+            if q.get("executed") and q["intent"] == intent and q.get("fields") == p.get("fields")
+        )
+        questions: list[dict[str, Any]] = []
+        draft: dict[str, Any] | None = None
+        if intent == "statement":
+            settlement = await self._settle_for_patti(actor, src, p)
+            if settlement is not None:
+                await self._link_draft(src, settlement)
+                draft = settlement
+            else:
+                note, question, doc = await self._statement(actor, p)
+                return {"note": note, "document": doc, "problem": (question or {}).get("question")}
+        elif intent == "sale":
+            raw = {k: p["fields"][k] for k in SALE_FIELDS if k in p["fields"]}
+            raw["source_message_id"] = str(self.source_id)
+            same = await self._linked_same("sale", raw, occurrence)
+            if same:
+                draft = await drafts.get_draft(self.engine, actor, same, self.workspace_id)
+            else:
+                draft, question = await self._sale(actor, p)
+                if question and draft is None:
+                    return {"recorded": False, "problem": question["question"]}
+        elif intent in ("patch", "cancel"):
+            draft, question = await self._patch_or_cancel(actor, p)
+            if draft is None:
+                return {"recorded": False, "problem": (question or {}).get("question")}
+        elif intent in DRAFT_HANDLERS:
+            same = await self._linked_same(intent, p["fields"], occurrence)
+            if same:
+                draft = await drafts.get_draft(self.engine, actor, same, self.workspace_id)
+            else:
+                draft = await self._create(actor, intent, p["fields"], questions)
+            if draft is None:
+                problem = questions[0]["question"] if questions else None
+                if intent == "amendment" and p["fields"].get("target_kind") in ("lot_intake", "lot_arrival"):
+                    problem = await self._arrival_correction_problem(p) or problem
+                if problem:
+                    # handled: the draft stage turns this into the question instead of retrying the same draft
+                    p["status"] = "incomplete"
+                    p["problems"] = {"record": problem}
+                return {"recorded": False, "problem": problem}
+        else:
+            return None
+        await self._link_draft(src, draft)
+        p["executed"] = draft["id"]
+        receipt = None
+        if self.settings.voice_auto_record:
+            res = await auto_confirm(self.engine, actor, self.workspace_id, UUID(draft["id"]))
+            draft, receipt = res.draft, res.receipt
+        out = execution_result(draft, receipt)
+        if intent == "statement" and receipt is not None:
+            try:
+                note, _question, doc = await self._statement(actor, p)
+            except Exception:  # rendering problem: the waiting patti row is issued later by voice_issue_document
+                log.exception("patti issue after settlement failed; left for the document job")
+                out["patti"] = "The settlement is recorded; the patti will be issued shortly."
+                return out
+            async with self.scope() as conn:
+                await execute(
+                    conn,
+                    "UPDATE voice_pending_document SET state = 'issued', updated_at = now(), "
+                    "document_id = :doc WHERE settlement_draft_id = :d AND state = 'waiting'",
+                    {"doc": UUID(doc["id"]) if doc else None, "d": UUID(draft["id"])},
+                )
+            out.update({"patti": note, "document": doc})
+        elif intent == "statement":
+            out["patti"] = (
+                "The patti will be issued right after the settlement is recorded."
+                if self.settings.voice_auto_record
+                else "The patti will be issued automatically after you confirm the settlement."
+            )
+        return out
+
+    async def _arrival_correction_problem(self, p: dict[str, Any]) -> str | None:
+        """Plain explanation when an arrival correction is refused because the lot already has sales."""
+        async with self.scope() as conn:
+            row = await fetch_one(
+                conn,
+                f"""
+                SELECT l.short_ref, l.unit, coalesce(sum(s.quantity), 0) AS sold
+                FROM confirmation_receipt r
+                JOIN lot l ON l.id = CAST(r.result->'lot'->>'id' AS uuid)
+                LEFT JOIN sale s ON s.lot_id = l.id AND {live("s")}
+                WHERE r.id = CAST(:rid AS uuid) GROUP BY l.short_ref, l.unit
+                """,
+                {"rid": p["fields"].get("target_id")},
+            )
+        if row is None or not row["sold"]:
+            return None
+        sold = format(Decimal(row["sold"]).normalize(), "f")
+        wanted = (p["fields"].get("replacement") or {}).get("quantity")
+        if wanted is not None and Decimal(str(wanted)) < Decimal(row["sold"]):
+            return (
+                f"{sold} {row['unit']} already bik chuke hain lot {row['short_ref']} se, isliye aamad {wanted} "
+                f"{row['unit']} nahi ho sakti. Sahi quantity batayein."
+            )
+        return (
+            f"Lot {row['short_ref']} se {sold} {row['unit']} already bik chuke hain, isliye aamad seedhe badli "
+            "nahi ja sakti. Extra maal ho to 'is lot mein aur maal aaya' bolein."
+        )
 
     async def _record_draft(self, src: dict[str, Any], interp: dict[str, Any], draft: dict[str, Any]) -> dict:
         async with self.scope() as conn:
