@@ -13,7 +13,7 @@ import type {
   Lot,
   Me,
   MembershipRow,
-  OtpChallenge,
+  SignupRequest,
   Party,
   PartyBalances,
   PartyRole,
@@ -36,9 +36,10 @@ export const api = {
   config: () => apiRequest<AppConfig>("/api/config"),
 
   me: () => apiRequest<Me>("/api/auth/me"),
-  requestOtp: (phone: string) => apiRequest<OtpChallenge>("/api/auth/otp/request", { method: "POST", body: { phone } }),
-  verifyOtp: (challenge_id: string, code: string) =>
-    apiRequest<Me>("/api/auth/otp/verify", { method: "POST", body: { challenge_id, code } }),
+  signup: (body: SignupRequest) => apiRequest<Me>("/api/auth/signup", { method: "POST", body }),
+  login: (email: string, password: string) => apiRequest<Me>("/api/auth/login", { method: "POST", body: { email, password } }),
+  changePassword: (current_password: string, new_password: string) =>
+    apiRequest<unknown>("/api/auth/password", { method: "POST", body: { current_password, new_password } }),
   logout: () => apiRequest<void>("/api/auth/logout", { method: "POST" }),
   startSample: () => apiRequest<Me>("/api/sample/session", { method: "POST" }),
 
@@ -47,8 +48,8 @@ export const api = {
 
   memberships: (workspaceId: string) =>
     apiRequest<ItemList<MembershipRow>>(`/api/workspaces/${enc(workspaceId)}/memberships`, { workspaceId }),
-  createInvite: (workspaceId: string, phone: string, role_preset: RolePreset) =>
-    apiRequest<InviteCreated>("/api/invites", { method: "POST", body: { phone, role_preset }, workspaceId }),
+  createInvite: (workspaceId: string, email: string, role_preset: RolePreset) =>
+    apiRequest<InviteCreated>("/api/invites", { method: "POST", body: { email, role_preset }, workspaceId }),
   acceptInvite: (token: string) => apiRequest<Me>(`/api/invites/${enc(token)}/accept`, { method: "POST" }),
 
   parties: (workspaceId: string, q?: string, role?: PartyRole | "") =>

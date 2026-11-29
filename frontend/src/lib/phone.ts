@@ -30,7 +30,3 @@ function validateFull(e164: string): PhoneCheck {
   if (!/^\+[1-9]\d{7,14}$/.test(e164)) return { ok: false, error: "Enter a valid phone number with country code." };
   return { ok: true, e164 };
 }
-
-export function isOtpCode(value: string): boolean {
-  return /^\d{6}$/.test(value);
-}

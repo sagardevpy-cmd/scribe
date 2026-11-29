@@ -25,12 +25,14 @@ export interface ProviderStatus {
 export interface AppConfig {
   app_env: string;
   providers: {
-    sms: { configured: boolean; provider: "twilio" | "log" | null; label: string };
+    sms?: { configured: boolean; provider: "twilio" | "log" | null; label: string };
     speech: ProviderStatus;
     model: ProviderStatus;
-    whatsapp: ProviderStatus;
+    whatsapp: ProviderStatus & { enabled?: boolean };
   };
   sample_mode_available: boolean;
+  auth?: { methods: string[] };
+  whatsapp?: { enabled: boolean };
 }
 
 export interface Membership {
@@ -46,17 +48,18 @@ export interface Me {
   user: {
     id: UUID;
     display_name: string | null;
-    phone_masked: string;
+    email?: string | null;
+    phone_masked?: string | null;
     preferred_language: string | null;
     is_sample: boolean;
   };
   memberships: Membership[];
 }
 
-export interface OtpChallenge {
-  challenge_id: string;
-  expires_at: Timestamp;
-  resend_available_at: Timestamp;
+export interface SignupRequest {
+  email: string;
+  password: string;
+  display_name?: string;
 }
 
 export type Configuration = "commission_agent" | "independent_broker";
@@ -113,11 +116,12 @@ export interface InviteCreated {
   token: string;
   invite_url: string;
   expires_at: Timestamp;
+  email?: string;
 }
 
 export interface MembershipRow {
   membership_id: UUID;
-  user: { id: UUID; display_name: string | null; phone_masked: string };
+  user: { id: UUID; display_name: string | null; email?: string | null; email_masked?: string | null; phone_masked?: string | null };
   role_preset: RolePreset;
   status: "active" | "revoked";
   created_at: Timestamp;
@@ -314,4 +318,8 @@ export interface ConfirmResult {
 
 export interface ItemList<T> {
   items: T[];
+}
+
+export function accountLabel(user: { email?: string | null; email_masked?: string | null; phone_masked?: string | null }): string {
+  return user.email ?? user.email_masked ?? user.phone_masked ?? "";
 }

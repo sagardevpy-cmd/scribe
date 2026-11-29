@@ -26,14 +26,25 @@ async def _load(conn: Any, actor: Actor) -> dict[str, Any]:
     return dict(row)
 
 
-async def get_preferences(engine: AsyncEngine, actor: Actor) -> dict[str, Any]:
+def _present(prefs: dict[str, Any], whatsapp_available: bool) -> dict[str, Any]:
+    # D39: with the channel off the stored WhatsApp toggle is kept but reported as off.
+    out = {**prefs, "whatsapp_available": whatsapp_available}
+    if not whatsapp_available:
+        out["notify_whatsapp"] = False
+    return out
+
+
+async def get_preferences(engine: AsyncEngine, actor: Actor, *, whatsapp_available: bool) -> dict[str, Any]:
     async with engine.begin() as conn:
         await set_scope(conn, workspace_id=None, user_id=actor.user_id)
-        return await _load(conn, actor)
+        return _present(await _load(conn, actor), whatsapp_available)
 
 
-async def patch_preferences(engine: AsyncEngine, actor: Actor, body: dict[str, Any]) -> dict[str, Any]:
-    """User-level preferences; independent of any business authority."""
+async def patch_preferences(
+    engine: AsyncEngine, actor: Actor, body: dict[str, Any], *, whatsapp_available: bool
+) -> dict[str, Any]:
+    """User-level preferences; independent of any business authority. A WhatsApp toggle is ignored while the
+    channel is disabled (validated, never stored)."""
     errors: dict[str, str] = {}
     for key in body:
         if key not in KEYS:
@@ -63,7 +74,7 @@ async def patch_preferences(engine: AsyncEngine, actor: Actor, body: dict[str, A
                 "UPDATE app_user SET display_name = :n WHERE id = :uid",
                 {"n": name.strip() if isinstance(name, str) else None, "uid": actor.user_id},
             )
-        if "notify_in_app" in body or "notify_whatsapp" in body:
+        if "notify_in_app" in body or ("notify_whatsapp" in body and whatsapp_available):
             current = await _load(conn, actor)
             await execute(
                 conn,
@@ -74,7 +85,9 @@ async def patch_preferences(engine: AsyncEngine, actor: Actor, body: dict[str, A
                 {
                     "uid": actor.user_id,
                     "a": body.get("notify_in_app", current["notify_in_app"]),
-                    "w": body.get("notify_whatsapp", current["notify_whatsapp"]),
+                    "w": body["notify_whatsapp"]
+                    if whatsapp_available and "notify_whatsapp" in body
+                    else current["notify_whatsapp"],
                 },
             )
-        return await _load(conn, actor)
+        return _present(await _load(conn, actor), whatsapp_available)

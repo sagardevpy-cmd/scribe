@@ -2,6 +2,7 @@ import { Card, KeyValues, Loading, PageTitle } from "../../components/ui";
 import { describeCommission, describeLabour, describeTransport, LANGUAGES } from "../../lib/onboarding";
 import { useWorkspace } from "../../state/workspace";
 import { UnitConversionsCard } from "../../features/sales/UnitConversions";
+import { ChangePasswordCard } from "../../features/account/ChangePasswordCard";
 
 export function Settings() {
   const ws = useWorkspace();
@@ -38,6 +39,7 @@ export function Settings() {
         </p>
       </Card>
       <UnitConversionsCard />
+      {ws.me.user.is_sample ? null : <ChangePasswordCard />}
     </>
   );
 }

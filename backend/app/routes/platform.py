@@ -66,10 +66,10 @@ async def config(settings: SettingsDep) -> dict[str, Any]:
             "speech": {"configured": bool(settings.sarvam_api_key.get_secret_value())},
             "model": {"configured": bool(settings.gemini_api_key.get_secret_value())},
             "whatsapp": {
-                "configured": bool(
-                    settings.whatsapp_access_token.get_secret_value() and settings.whatsapp_phone_number_id
-                )
+                "enabled": settings.whatsapp_enabled,
+                "configured": settings.whatsapp_outbound_configured,
             },
         },
+        "auth": {"methods": ["password", "phone_otp"] if settings.phone_otp_enabled else ["password"]},
         "sample_mode_available": True,
     }

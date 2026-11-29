@@ -75,6 +75,7 @@ async def build_me(engine: AsyncEngine, actor: Actor) -> dict[str, Any]:
             "id": str(actor.user_id),
             "display_name": actor.display_name,
             "phone_masked": mask_phone(actor.phone) if actor.phone else None,
+            "email": actor.email,
             "preferred_language": actor.preferred_language,
             "is_sample": actor.is_sample,
         },

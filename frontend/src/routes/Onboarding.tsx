@@ -90,7 +90,7 @@ function OnboardingWizard({ me }: { me: Me }) {
       <PublicShell>
         <PageTitle>Set up your business</PageTitle>
         <Alert tone="warning" title="This is a sample session" live={false}>
-          Sample sessions cannot create real businesses. Sign out of the sample and sign in with your phone to set up your
+          Sample sessions cannot create real businesses. Sign out of the sample and log in with your email to set up your
           own business.
         </Alert>
         <LinkButton to="/" variant="secondary" className="mt-4">

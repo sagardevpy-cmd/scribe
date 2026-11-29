@@ -15,6 +15,7 @@ from app.domain.capabilities import ROLE_PRESETS, capabilities_for
 from app.domain.values import iso_z, utcnow
 from app.errors import AppError, conflict, not_found, validation
 from app.identity import Actor, normalize_phone, public_users, token_hash
+from app.passwords import normalize_email
 
 INVITE_TTL = timedelta(days=7)
 
@@ -26,11 +27,20 @@ async def create_invite(
     role = body.get("role_preset")
     if role not in ROLE_PRESETS:
         errors["role_preset"] = "Choose owner, sales, payments or trusted."
-    try:
-        phone = normalize_phone(body.get("phone") or "")
-    except AppError as exc:
-        errors.update(exc.details.get("fields", {}))
-        phone = ""
+    email: str | None = None
+    phone: str | None = None
+    raw_email, raw_phone = body.get("email"), body.get("phone")
+    if raw_email is not None and raw_phone is not None:
+        errors["email"] = "Invite by email or by phone, not both."
+    elif raw_phone is not None and settings.phone_otp_enabled:
+        try:
+            phone = normalize_phone(raw_phone if isinstance(raw_phone, str) else "")
+        except AppError as exc:
+            errors.update(exc.details.get("fields", {}))
+    else:
+        email = normalize_email(raw_email)
+        if email is None:
+            errors["email"] = "Enter the staff member's email address, for example name@example.com."
     if errors:
         raise validation(errors)
     token = secrets.token_urlsafe(32)
@@ -38,17 +48,19 @@ async def create_invite(
     expires = utcnow() + INVITE_TTL
     async with workspace_transaction(engine, actor, workspace_id, capability="manage_staff") as (conn, ctx):
         if ctx.is_sample:
-            raise validation({"phone": "Sample businesses cannot invite real staff."})
+            raise validation({"email" if email else "phone": "Sample businesses cannot invite real staff."})
         await execute(
             conn,
             """
-            INSERT INTO invite (workspace_id, id, intended_phone, role_preset, token_hash, expires_at, created_by)
-            VALUES (:ws, :id, :phone, :role, :hash, :exp, :by)
+            INSERT INTO invite (workspace_id, id, intended_phone, intended_email, role_preset, token_hash,
+                                expires_at, created_by)
+            VALUES (:ws, :id, :phone, :email, :role, :hash, :exp, :by)
             """,
             {
                 "ws": workspace_id,
                 "id": invite_id,
                 "phone": phone,
+                "email": email,
                 "role": role,
                 "hash": token_hash(token),
                 "exp": expires,
@@ -73,17 +85,23 @@ async def create_invite(
 
 
 async def accept_invite(engine: AsyncEngine, actor: Actor, token: str) -> None:
-    if actor.is_sample or not actor.phone or not token or len(token) > 200:
+    email = actor.email.lower() if actor.email else None
+    if actor.is_sample or not (actor.phone or email) or not token or len(token) > 200:
         raise not_found("Invite")
     async with engine.begin() as conn:
         await set_scope(conn, workspace_id=None, user_id=actor.user_id)
-        # The invite is visible only when its intended phone equals the caller's verified phone.
-        await set_local(conn, "app.verified_phone", actor.phone)
+        # The invite is visible only when its intended phone/email equals the caller's verified phone/account email.
+        await set_local(conn, "app.verified_phone", actor.phone or "")
+        await set_local(conn, "app.verified_email", email or "")
         inv = await fetch_one(conn, "SELECT * FROM invite WHERE token_hash = :h", {"h": token_hash(token)})
         await set_local(conn, "app.verified_phone", "")
+        await set_local(conn, "app.verified_email", "")
         if (
             inv is None
-            or inv["intended_phone"] != actor.phone
+            or not (
+                (inv["intended_email"] is not None and inv["intended_email"] == email)
+                or (inv["intended_phone"] is not None and inv["intended_phone"] == actor.phone)
+            )
             or inv["accepted_at"] is not None
             or inv["revoked_at"] is not None
             or inv["expires_at"] <= utcnow()
@@ -140,7 +158,10 @@ async def accept_invite(engine: AsyncEngine, actor: Actor, token: str) -> None:
 def _membership_out(row: dict[str, Any], users: dict[UUID, dict[str, Any]]) -> dict[str, Any]:
     return {
         "membership_id": str(row["id"]),
-        "user": users.get(row["user_id"], {"id": str(row["user_id"]), "display_name": None, "phone_masked": None}),
+        "user": users.get(
+            row["user_id"],
+            {"id": str(row["user_id"]), "display_name": None, "phone_masked": None, "email_masked": None},
+        ),
         "role_preset": row["role_preset"],
         "status": row["status"],
         "created_at": iso_z(row["created_at"]),

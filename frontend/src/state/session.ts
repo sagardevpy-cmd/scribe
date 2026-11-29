@@ -3,9 +3,13 @@ import { useCallback } from "react";
 import { useNavigate } from "react-router";
 import { isApiError } from "../api/client";
 import { api, queryKeys } from "../api/endpoints";
-import type { Me } from "../api/types";
+import type { AppConfig, Me } from "../api/types";
 import { clearScopedState, lastWorkspace } from "../lib/storage";
 import { clearOfflineQueue } from "../features/offline/queue";
+
+export function whatsappEnabledIn(config: AppConfig | undefined): boolean {
+  return (config?.whatsapp?.enabled ?? config?.providers.whatsapp.enabled) === true;
+}
 
 export function useConfig() {
   return useQuery({ queryKey: queryKeys.config, queryFn: api.config, staleTime: 60_000 });
@@ -49,4 +53,10 @@ export function useSignOut() {
     queryClient.setQueryData(queryKeys.me, null);
     await navigate("/", { replace: true });
   }, [navigate, queryClient]);
+}
+
+/** WhatsApp UI is shown only when the server explicitly says the channel is enabled (D39: off by default). */
+export function useWhatsAppEnabled(): boolean {
+  const config = useConfig();
+  return whatsappEnabledIn(config.data);
 }

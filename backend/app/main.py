@@ -13,6 +13,7 @@ from app.config import Settings, get_settings
 from app.db import create_engine
 from app.errors import envelope, install_error_handlers
 from app.migrate import head_revision
+from app.passwords import Argon2Passwords
 from app.routes import auth, business, money, platform, workspaces
 from app.routes import conversations as s2_conversations
 from app.routes import dayclose as s4_dayclose
@@ -75,6 +76,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.engine = engine
     app.state.sms = build_sms_adapter(settings)
+    app.state.passwords = Argon2Passwords()
     app.state.head_revision = head_revision()
     app.state.artifacts = build_artifact_store(settings)
     if settings.sms_otp_provider and app.state.sms is None:

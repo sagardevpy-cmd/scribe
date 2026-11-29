@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { api, queryKeys } from "../../api/endpoints";
-import type { InviteCreated, RolePreset } from "../../api/types";
+import { accountLabel, type InviteCreated, type RolePreset } from "../../api/types";
 import { Alert, Button, Card, ChoiceGroup, Loading, PageTitle, TextField } from "../../components/ui";
 import { formatDateTime, ROLE_PRESET_LABELS } from "../../lib/format";
-import { normalisePhone } from "../../lib/phone";
+import { isEmail, normaliseEmail } from "../../lib/email";
 import { useWorkspace } from "../../state/workspace";
 
 const PRESETS: Exclude<RolePreset, "owner">[] = ["sales", "payments", "trusted"];
@@ -31,19 +31,18 @@ function TeamManager() {
   const ws = useWorkspace();
   const queryClient = useQueryClient();
   const members = useQuery({ queryKey: queryKeys.memberships(ws.workspaceId), queryFn: () => api.memberships(ws.workspaceId) });
-  const [countryCode, setCountryCode] = useState("+91");
-  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [preset, setPreset] = useState<Exclude<RolePreset, "owner"> | "">("");
-  const [errors, setErrors] = useState<{ phone?: string; preset?: string }>({});
+  const [errors, setErrors] = useState<{ email?: string; preset?: string }>({});
   const [invite, setInvite] = useState<InviteCreated | null>(null);
   const [copied, setCopied] = useState(false);
 
   const create = useMutation({
-    mutationFn: (vars: { phone: string; preset: RolePreset }) => api.createInvite(ws.workspaceId, vars.phone, vars.preset),
+    mutationFn: (vars: { email: string; preset: RolePreset }) => api.createInvite(ws.workspaceId, vars.email, vars.preset),
     onSuccess: async (data) => {
       setInvite(data);
       setCopied(false);
-      setPhone("");
+      setEmail("");
       setPreset("");
       await queryClient.invalidateQueries({ queryKey: queryKeys.memberships(ws.workspaceId) });
     },
@@ -52,12 +51,13 @@ function TeamManager() {
   function submit(e: FormEvent) {
     e.preventDefault();
     const errs: typeof errors = {};
-    const r = normalisePhone(countryCode, phone);
-    if (!r.ok) errs.phone = r.error;
+    const clean = normaliseEmail(email);
+    if (!clean) errs.email = "Enter their email address.";
+    else if (!isEmail(clean)) errs.email = "Enter a valid email address, like name@example.com.";
     if (!preset) errs.preset = "Choose what this person can do.";
     setErrors(errs);
-    if (!r.ok || !preset) return;
-    create.mutate({ phone: r.e164, preset });
+    if (errs.email || !preset) return;
+    create.mutate({ email: clean, preset });
   }
 
   const link = invite ? absoluteUrl(invite.invite_url) : "";
@@ -76,8 +76,8 @@ function TeamManager() {
             {members.data.items.map((m) => (
               <li key={m.membership_id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
                 <span>
-                  <span className="font-semibold">{m.user.display_name ?? m.user.phone_masked}</span>
-                  {m.user.display_name ? <span className="block text-sm text-stone-600 tabular">{m.user.phone_masked}</span> : null}
+                  <span className="font-semibold">{m.user.display_name ?? accountLabel(m.user)}</span>
+                  {m.user.display_name ? <span className="block text-sm text-stone-600">{accountLabel(m.user)}</span> : null}
                 </span>
                 <span className="text-right text-sm">
                   <span className="font-semibold">{ROLE_PRESET_LABELS[m.role_preset]?.label ?? m.role_preset}</span>
@@ -91,7 +91,7 @@ function TeamManager() {
 
       <Card className="mt-4" labelledBy="invite-title">
         <h2 id="invite-title" className="text-lg font-bold">Invite a munim</h2>
-        <p className="text-stone-700">They sign in with their own phone. Only that phone number can accept the invitation.</p>
+        <p className="text-stone-700">They log in with their own email and password. Only someone signed in with that email address can accept the invitation.</p>
         {ws.isSample ? (
           <div className="mt-3">
             <Alert tone="info" live={false}>
@@ -100,10 +100,19 @@ function TeamManager() {
           </div>
         ) : (
         <form onSubmit={submit} noValidate className="mt-3 flex flex-col gap-4">
-          <div className="grid grid-cols-[6.5rem_1fr] gap-3">
-            <TextField id="invite-cc" label="Country code" value={countryCode} onChange={(e) => setCountryCode(e.target.value)} inputMode="tel" maxLength={4} />
-            <TextField id="invite-phone" label="Their mobile number" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} error={errors.phone} autoComplete="off" />
-          </div>
+          <TextField
+            id="invite-email"
+            label="Their email address"
+            type="email"
+            inputMode="email"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            error={errors.email}
+            autoComplete="off"
+            placeholder="name@example.com"
+          />
           <ChoiceGroup
             id="invite-preset"
             name="invite-preset"
@@ -122,7 +131,8 @@ function TeamManager() {
         {invite ? (
           <div className="mt-4 flex flex-col gap-3">
             <Alert tone="success" title="Invitation created">
-              Send this link to them yourself (for example by SMS or WhatsApp). It is shown only once and expires{" "}
+              Send this link to {invite.email ?? "them"} yourself (for example by email, SMS or WhatsApp). They must sign up or log in
+              with that email address to accept. It is shown only once and expires{" "}
               {formatDateTime(invite.expires_at)}.
             </Alert>
             <TextField id="invite-link" label="Invitation link" value={link} readOnly onFocus={(e) => e.currentTarget.select()} />

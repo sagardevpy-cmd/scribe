@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.config import Settings
 from app.errors import not_authenticated, not_found, validation
 from app.identity import Actor, resolve_session
+from app.passwords import PasswordHasherPort
 from app.security import SESSION_COOKIE
 from app.sms import SmsAdapter
 
@@ -23,6 +24,10 @@ def get_settings_dep(request: Request) -> Settings:
 
 def get_sms(request: Request) -> SmsAdapter | None:
     return request.app.state.sms
+
+
+def get_passwords(request: Request) -> PasswordHasherPort:
+    return request.app.state.passwords
 
 
 async def optional_actor(request: Request) -> Actor | None:
@@ -71,3 +76,4 @@ ActorDep = Annotated[Actor, Depends(current_actor)]
 OptionalActorDep = Annotated[Actor | None, Depends(optional_actor)]
 WorkspaceDep = Annotated[UUID, Depends(workspace_header)]
 SmsDep = Annotated[SmsAdapter | None, Depends(get_sms)]
+PasswordsDep = Annotated[PasswordHasherPort, Depends(get_passwords)]

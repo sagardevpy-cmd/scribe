@@ -19,6 +19,7 @@ import type { Language, Lot, Party } from "../../api/types";
 import { Alert, Button, Card, ChoiceGroup, ErrorSummary, Loading, PageTitle, RefBadge, SelectField, TextField } from "../../components/ui";
 import { formatDate, formatDateTime, todayInKolkata } from "../../lib/format";
 import { useLot, useParty } from "../../state/queries";
+import { useWhatsAppEnabled } from "../../state/session";
 import { useWorkspace } from "../../state/workspace";
 import { LotPicker, PartyPicker } from "../sales/pickers";
 
@@ -129,6 +130,7 @@ function IssueForm({ initialKind, initialLot, initialParty }: { initialKind: Sta
 
 function DocumentActions({ doc }: { doc: DocumentMeta }) {
   const ws = useWorkspace();
+  const whatsappEnabled = useWhatsAppEnabled();
   const [busy, setBusy] = useState<"download" | "print" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -179,7 +181,7 @@ function DocumentActions({ doc }: { doc: DocumentMeta }) {
         </Button>
       </div>
       {error ? <Alert tone="error">{error}</Alert> : null}
-      {doc.type === "lot_patti" || doc.type === "farmer_daily_patti" ? <SendToFarmer doc={doc} /> : null}
+      {whatsappEnabled && (doc.type === "lot_patti" || doc.type === "farmer_daily_patti") ? <SendToFarmer doc={doc} /> : null}
     </div>
   );
 }

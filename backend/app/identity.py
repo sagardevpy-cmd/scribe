@@ -1,4 +1,4 @@
-"""Narrow identity path: phone OTP challenges, users, web sessions and rate limits.
+"""Narrow identity path: email/password and phone OTP sign-in, users, web sessions and rate limits.
 
 These tables are global (not workspace scoped) and are touched only from this module.
 """
@@ -20,7 +20,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from app.config import Settings
 from app.db import execute, fetch_all, fetch_one, scalar
 from app.domain.values import utcnow
-from app.errors import AppError, rate_limited, validation
+from app.errors import AppError, conflict, rate_limited, validation
+from app.passwords import PasswordHasherPort, mask_email, normalize_email, password_problem
 from app.sms import SmsAdapter, code_digest, generate_code, mask_phone, provider_unavailable
 
 OTP_TTL = timedelta(minutes=10)
@@ -41,6 +42,7 @@ class Actor:
     phone: str | None
     display_name: str | None
     preferred_language: str | None
+    email: str | None = None
 
 
 def otp_invalid() -> AppError:
@@ -71,11 +73,18 @@ async def _lock(conn: AsyncConnection, key: str) -> None:
 
 
 async def check_rate_limit(
-    conn: AsyncConnection, settings: Settings, bucket: str, key: str, limit: int, *, record: bool = True
+    conn: AsyncConnection,
+    settings: Settings,
+    bucket: str,
+    key: str,
+    limit: int,
+    *,
+    record: bool = True,
+    window: timedelta = RATE_WINDOW,
 ) -> None:
     key_hash = _keyed_hash(settings, f"{bucket}:{key}")
     await _lock(conn, f"rl:{bucket}:{key_hash}")
-    since = utcnow() - RATE_WINDOW
+    since = utcnow() - window
     count = await scalar(
         conn,
         "SELECT count(*) FROM rate_limit_hit WHERE bucket = :b AND key_hash = :k AND created_at > :since",
@@ -87,7 +96,7 @@ async def check_rate_limit(
             "SELECT min(created_at) FROM rate_limit_hit WHERE bucket = :b AND key_hash = :k AND created_at > :since",
             {"b": bucket, "k": key_hash, "since": since},
         )
-        retry = max(1, int((oldest + RATE_WINDOW - utcnow()).total_seconds())) if oldest else 60
+        retry = max(1, int((oldest + window - utcnow()).total_seconds())) if oldest else 60
         raise rate_limited(retry)
     if record:
         await execute(
@@ -259,7 +268,7 @@ async def resolve_session(engine: AsyncEngine, token: str | None) -> Actor | Non
         row = await fetch_one(
             conn,
             """
-            SELECT s.id AS session_id, u.id AS user_id, u.is_sample, u.display_name, u.preferred_language,
+            SELECT s.id AS session_id, u.id AS user_id, u.is_sample, u.display_name, u.preferred_language, u.email,
                    (SELECT ci.provider_contact_id FROM channel_identity ci
                      WHERE ci.user_id = u.id AND ci.provider = 'phone_otp' LIMIT 1) AS phone
             FROM web_session s JOIN app_user u ON u.id = s.user_id
@@ -282,6 +291,7 @@ async def resolve_session(engine: AsyncEngine, token: str | None) -> Actor | Non
         phone=row["phone"],
         display_name=row["display_name"],
         preferred_language=row["preferred_language"],
+        email=row["email"],
     )
 
 
@@ -298,7 +308,7 @@ async def public_users(conn: AsyncConnection, user_ids: list[UUID]) -> dict[UUID
     rows = await fetch_all(
         conn,
         """
-        SELECT u.id, u.display_name,
+        SELECT u.id, u.display_name, u.email,
                (SELECT ci.provider_contact_id FROM channel_identity ci
                  WHERE ci.user_id = u.id AND ci.provider = 'phone_otp' LIMIT 1) AS phone
         FROM app_user u WHERE u.id = ANY(:ids)
@@ -310,6 +320,145 @@ async def public_users(conn: AsyncConnection, user_ids: list[UUID]) -> dict[UUID
             "id": str(r["id"]),
             "display_name": r["display_name"],
             "phone_masked": mask_phone(r["phone"]) if r["phone"] else None,
+            "email_masked": mask_email(r["email"]) if r["email"] else None,
         }
         for r in rows
     }
+
+
+def invalid_credentials() -> AppError:
+    return AppError(401, "invalid_credentials", "That email and password do not match. Check them and try again.")
+
+
+async def record_hit(engine: AsyncEngine, settings: Settings, bucket: str, key: str) -> None:
+    async with engine.begin() as conn:
+        await execute(
+            conn,
+            "INSERT INTO rate_limit_hit (bucket, key_hash) VALUES (:b, :k)",
+            {"b": bucket, "k": _keyed_hash(settings, f"{bucket}:{key}")},
+        )
+
+
+def _display_name(raw: object) -> str | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, str) or not 1 <= len(raw.strip()) <= 80:
+        raise validation({"display_name": "Use 1 to 80 characters."})
+    return raw.strip()
+
+
+async def signup_with_password(
+    engine: AsyncEngine, settings: Settings, hasher: PasswordHasherPort, body: dict[str, Any], client_ip: str
+) -> UUID:
+    errors: dict[str, str] = {}
+    email = normalize_email(body.get("email"))
+    if email is None:
+        errors["email"] = "Enter a valid email address, for example name@example.com."
+    problem = password_problem(body.get("password"), email)
+    if problem:
+        errors["password"] = problem
+    try:
+        display_name = _display_name(body.get("display_name"))
+    except AppError as exc:
+        errors.update(exc.details.get("fields", {}))
+        display_name = None
+    if errors:
+        raise validation(errors)
+    assert email is not None
+    async with engine.begin() as conn:
+        await check_rate_limit(conn, settings, "signup_ip", client_ip, settings.signup_ip_hourly_limit)
+    password_hash = await hasher.hash(body["password"])
+    async with engine.begin() as conn:
+        await _lock(conn, f"email:{email}")
+        if await scalar(conn, "SELECT 1 FROM app_user WHERE lower(email) = :e", {"e": email}):
+            # Revealing an existing account on sign-up is accepted (D38); log-in errors never enumerate.
+            raise conflict("email_taken", "An account with this email already exists. Log in instead.")
+        user_id = uuid.uuid4()
+        await execute(
+            conn,
+            "INSERT INTO app_user (id, display_name, is_sample, email, password_hash, password_changed_at) "
+            "VALUES (:id, :name, false, :e, :h, now())",
+            {"id": user_id, "name": display_name, "e": email, "h": password_hash},
+        )
+    return user_id
+
+
+async def login_with_password(
+    engine: AsyncEngine, settings: Settings, hasher: PasswordHasherPort, body: dict[str, Any], client_ip: str
+) -> UUID:
+    email = normalize_email(body.get("email"))
+    password = body.get("password")
+    if not isinstance(password, str) or not password or len(password) > 1024:
+        raise validation({"password": "Enter your password."})
+    window = timedelta(minutes=settings.login_failure_window_minutes)
+    rl_key = f"{email or str(body.get('email'))[:254]}|{client_ip}"
+    async with engine.begin() as conn:
+        await check_rate_limit(
+            conn, settings, "login_fail", rl_key, settings.login_failure_limit, record=False, window=window
+        )
+        row = (
+            await fetch_one(
+                conn,
+                "SELECT id, password_hash, status, is_sample FROM app_user WHERE lower(email) = :e",
+                {"e": email},
+            )
+            if email
+            else None
+        )
+    usable = row is not None and row["status"] == "active" and not row["is_sample"]
+    stored = row["password_hash"] if usable and row is not None else None
+    ok = await hasher.verify(stored, password)
+    if not ok or row is None:
+        await record_hit(engine, settings, "login_fail", rl_key)
+        raise invalid_credentials()
+    if stored and hasher.needs_rehash(stored):
+        new_hash = await hasher.hash(password)
+        async with engine.begin() as conn:
+            await execute(
+                conn,
+                "UPDATE app_user SET password_hash = :h WHERE id = :id AND password_hash = :old",
+                {"h": new_hash, "id": row["id"], "old": stored},
+            )
+    return row["id"]
+
+
+async def change_password(
+    engine: AsyncEngine, settings: Settings, hasher: PasswordHasherPort, actor: Actor, body: dict[str, Any]
+) -> None:
+    if actor.is_sample or not actor.email:
+        raise AppError(403, "forbidden", "This account does not use a password.")
+    current = body.get("current_password")
+    new = body.get("new_password")
+    problem = password_problem(new, actor.email)
+    if problem:
+        raise validation({"new_password": problem})
+    if not isinstance(current, str) or not current or len(current) > 1024:
+        raise validation({"current_password": "Enter your current password."})
+    window = timedelta(minutes=settings.login_failure_window_minutes)
+    async with engine.begin() as conn:
+        await check_rate_limit(
+            conn,
+            settings,
+            "password_change",
+            str(actor.user_id),
+            settings.login_failure_limit,
+            record=False,
+            window=window,
+        )
+        stored = await scalar(conn, "SELECT password_hash FROM app_user WHERE id = :id", {"id": actor.user_id})
+    if not await hasher.verify(stored, current):
+        await record_hit(engine, settings, "password_change", str(actor.user_id))
+        raise AppError(400, "invalid_current_password", "Your current password is not correct.")
+    assert isinstance(new, str)
+    new_hash = await hasher.hash(new)
+    async with engine.begin() as conn:
+        await execute(
+            conn,
+            "UPDATE app_user SET password_hash = :h, password_changed_at = now() WHERE id = :id",
+            {"h": new_hash, "id": actor.user_id},
+        )
+        await execute(
+            conn,
+            "UPDATE web_session SET revoked_at = now() WHERE user_id = :uid AND id <> :sid AND revoked_at IS NULL",
+            {"uid": actor.user_id, "sid": actor.session_id},
+        )
