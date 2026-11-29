@@ -18,6 +18,17 @@ from tests.test_voice_intake import post_audio
 from tests.test_voice_pipeline import drain, market, send_text, status  # noqa: F401
 from tests.voice_fakes import FIXTURES, GOLDEN_TEXT, tone_wav
 
+
+async def drain_live(app: Any, providers: Providers, rounds: int = 3) -> None:
+    """Live providers can time out or return 5xx; the pipeline schedules a retry, so allow a few rounds."""
+    for _ in range(rounds):
+        await drain(app, providers)
+        pending = superuser_sql("SELECT count(*) FROM job WHERE kind = 'voice_turn' AND state = 'pending'")[0][0]
+        if not pending:
+            return
+        superuser_sql("UPDATE job SET next_attempt_at = now() WHERE kind = 'voice_turn' AND state = 'pending'")
+
+
 SARVAM = os.environ.get("SARVAM_API_KEY", "")
 GEMINI = os.environ.get("GEMINI_API_KEY", "")
 needs_sarvam = pytest.mark.skipif(not SARVAM, reason="SARVAM_API_KEY not set; live Sarvam check skipped")
@@ -48,7 +59,7 @@ async def test_live_adk_gemini_golden_text_proposes_sale(owner: ApiClient, app: 
     interp = AdkGeminiInterpreter(GEMINI, APP_URL)
     try:
         receipt = await send_text(owner, GOLDEN_TEXT, "req-live-gem-1")
-        await drain(app, Providers(stt=None, interpreter=interp, ffmpeg=find_ffmpeg()))
+        await drain_live(app, Providers(stt=None, interpreter=interp, ffmpeg=find_ffmpeg()))
     finally:
         await interp.aclose()
     st = await status(owner, receipt)
@@ -76,7 +87,7 @@ async def test_live_audio_end_to_end_sale_draft(owner: ApiClient, app: Any, mark
     try:
         r = await post_audio(owner, (FIXTURES / "golden_hi_tts.webm").read_bytes(), "req-live-e2e-1")
         receipt = r.json()
-        await drain(app, Providers(stt=SarvamSpeechToText(SARVAM), interpreter=interp, ffmpeg=find_ffmpeg()))
+        await drain_live(app, Providers(stt=SarvamSpeechToText(SARVAM), interpreter=interp, ffmpeg=find_ffmpeg()))
     finally:
         await interp.aclose()
     st = await status(owner, receipt)

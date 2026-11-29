@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from app.artifacts import LocalArtifactStore
+from app.artifacts import build_artifact_store
 from app.config import Settings, get_settings
 from app.db import create_engine
 from app.errors import envelope, install_error_handlers
@@ -55,9 +55,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     engine = create_engine(settings.database_url, settings.db_pool_size)
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        yield
-        await engine.dispose()
+    async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
+        worker = None
+        if settings.run_worker_in_process:
+            from app.worker import start_in_process
+
+            worker = await start_in_process(settings)
+        app_.state.in_process_worker = worker
+        try:
+            yield
+        finally:
+            if worker is not None:
+                await worker.stop()
+            await engine.dispose()
 
     app = FastAPI(
         title="TradeScribe", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url="/api/openapi.json"
@@ -66,7 +76,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = engine
     app.state.sms = build_sms_adapter(settings)
     app.state.head_revision = head_revision()
-    app.state.artifacts = LocalArtifactStore(settings.artifact_root)
+    app.state.artifacts = build_artifact_store(settings)
     if settings.sms_otp_provider and app.state.sms is None:
         log.warning(
             "SMS_OTP_PROVIDER=%s is not usable in APP_ENV=%s or lacks credentials; phone login is unavailable",

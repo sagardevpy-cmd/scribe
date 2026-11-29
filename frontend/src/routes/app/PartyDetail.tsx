@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router";
 import { isApiError } from "../../api/client";
 import { api, queryKeys } from "../../api/endpoints";
-import type { Party, PartyBalances } from "../../api/types";
+import type { Party, PartyBalances, PartyBalanceSet } from "../../api/types";
 import { PartyIdentity } from "../../components/draft/PreviewParts";
 import { Alert, Amount, Button, Card, KeyValues, LinkButton, Loading, PageTitle } from "../../components/ui";
 import { useParty } from "../../state/queries";
@@ -105,9 +105,8 @@ function PartyView({ party }: { party: Party }) {
   );
 }
 
-function BalancesView({ balances, party }: { balances: PartyBalances; party: Party }) {
-  const b = balances.balances;
-  const rows = [
+function balanceRows(b: PartyBalanceSet, party: Party) {
+  return [
     ...(party.roles.includes("buyer") ? [{ label: "To collect from this buyer", value: <Amount paise={b.buyer_receivable_paise} /> }] : []),
     ...(party.roles.includes("farmer")
       ? [
@@ -117,9 +116,33 @@ function BalancesView({ balances, party }: { balances: PartyBalances; party: Par
       : []),
     { label: "Credit held for this party", value: <Amount paise={b.party_credit_paise} /> },
   ];
+}
+
+function BalancesView({ balances, party }: { balances: PartyBalances; party: Party }) {
+  const sources = balances.merged_sources ?? [];
+  const merged = sources.length > 0 && balances.aggregated_balances;
   return (
     <div data-testid="party-balances">
-      <KeyValues items={rows} />
+      {merged ? (
+        <>
+          <p className="text-sm font-semibold text-stone-700">Total including merged records</p>
+          <div data-testid="aggregated-balances">
+            <KeyValues items={balanceRows(balances.aggregated_balances!, party)} />
+          </div>
+          <ul className="mt-2 flex flex-col gap-2" data-testid="merged-sources" aria-label="Merged records">
+            {sources.map((src) => (
+              <li key={src.party_id} className="rounded-xl bg-stone-100 p-3 text-sm">
+                <p className="font-semibold">
+                  Includes {src.short_ref}, merged into this record (its history is kept under {src.short_ref})
+                </p>
+                <KeyValues items={balanceRows(src.balances, party)} />
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-sm font-semibold text-stone-700">This record on its own</p>
+        </>
+      ) : null}
+      <KeyValues items={balanceRows(balances.balances, party)} />
       <p className="mt-1 text-sm text-stone-600">Earlier balance: {balances.opening_status === "known" ? "recorded" : "unknown"}</p>
     </div>
   );

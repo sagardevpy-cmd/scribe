@@ -8,6 +8,7 @@ import { useLot } from "../../state/queries";
 import { useWorkspace } from "../../state/workspace";
 import { CollectionDraftCard, CostPaymentDraftCard, PayoutDraftCard } from "../payments/PaymentDraftCards";
 import { ReturnDraftCard, SettlementDraftCard } from "../settlement/SettlementDraftCard";
+import { DeliveryDraftCard } from "../statements/DeliveryDraftCard";
 import { SaleDraftCard, type ExtensionProps } from "./SaleDraftCard";
 import { hasDraftExtension } from "./draftKinds";
 import { obj, paise } from "./previewData";
@@ -20,6 +21,7 @@ const CARDS: Record<string, (props: ExtensionProps) => React.JSX.Element> = {
   cost_payment: CostPaymentDraftCard,
   settlement: SettlementDraftCard,
   lot_return: ReturnDraftCard,
+  document_delivery: DeliveryDraftCard,
 };
 
 

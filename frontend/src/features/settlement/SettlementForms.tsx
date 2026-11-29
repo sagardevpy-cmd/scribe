@@ -8,6 +8,7 @@ import { compareDecimal, formatQuantity, isUnit, UNIT_LABELS, validateQuantity }
 import { todayInKolkata } from "../../lib/format";
 import { useLot, useParty } from "../../state/queries";
 import { useWorkspace } from "../../state/workspace";
+import { MergedPartyNotice } from "../sales/MergedPartyNotice";
 import { LotSummary, PartyPicker } from "../sales/pickers";
 import { errorList, useDraftForm, type FieldErrors } from "../sales/useDraftForm";
 
@@ -62,6 +63,7 @@ function SettlementForm({ lot }: { lot: Lot }) {
           </Alert>
         ) : null}
         <ErrorSummary errors={errorList(form.errors, {})} focusRef={form.summaryRef} />
+        <MergedPartyNotice error={form.lastError} />
         <p className="text-stone-700">On the preview you choose which outstanding advances to recover. Recovery is capped at the money available.</p>
         <Button type="submit" block className="min-h-14 text-lg" loading={form.pending} loadingText="Making preview…">
           Preview settlement
@@ -104,6 +106,7 @@ function ReturnForm({ lot }: { lot: Lot }) {
       </div>
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
         <ErrorSummary errors={errorList(form.errors, ids)} focusRef={form.summaryRef} />
+        <MergedPartyNotice error={form.lastError} />
         {form.formError ? (
           <Alert tone="error" title="Could not make the preview" focusRef={form.summaryRef}>
             {form.formError}
@@ -155,6 +158,7 @@ function FarmerDayForm({ initialFarmer }: { initialFarmer: Party | null }) {
       <PageTitle sub="Settles all of this farmer's unsettled sales on one day. You choose advance recovery on the preview.">Settle farmer for a day</PageTitle>
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
         <ErrorSummary errors={errorList(form.errors, ids)} focusRef={form.summaryRef} />
+        <MergedPartyNotice error={form.lastError} />
         {form.formError ? (
           <Alert tone="error" title="Could not make the preview" focusRef={form.summaryRef}>
             {form.formError}

@@ -115,6 +115,23 @@ export interface PartyLedger {
   balances: Record<string, Paise>;
 }
 
+export interface UnitConversion {
+  id: UUID;
+  from_unit: string;
+  to_unit: string;
+  factor: DecimalString;
+  provenance: string;
+  version: number;
+  created_at: Timestamp;
+}
+
+export interface CreateUnitConversionRequest {
+  from_unit: string;
+  to_unit: string;
+  factor: DecimalString;
+  provenance: string;
+}
+
 const enc = encodeURIComponent;
 
 export const moneyApi = {
@@ -132,11 +149,15 @@ export const moneyApi = {
     apiRequest<Draft>("/api/settlements/drafts", { method: "POST", body, workspaceId }),
   createReturnDraft: (workspaceId: string, lotId: string, body: CreateReturnRequest) =>
     apiRequest<Draft>(`/api/lots/${enc(lotId)}/returns/drafts`, { method: "POST", body, workspaceId }),
+  unitConversions: (workspaceId: string) => apiRequest<{ items: UnitConversion[] }>("/api/unit-conversions", { workspaceId }),
+  createUnitConversion: (workspaceId: string, body: CreateUnitConversionRequest) =>
+    apiRequest<UnitConversion>("/api/unit-conversions", { method: "POST", body, workspaceId }),
   partyLedger: (workspaceId: string, partyId: string) =>
     apiRequest<PartyLedger>(`/api/parties/${enc(partyId)}/ledger`, { workspaceId }),
 };
 
 export const moneyKeys = {
+  conversions: (ws: string) => ["workspace", ws, "unit-conversions"] as const,
   ledger: (ws: string, partyId: string) => ["workspace", ws, "party", partyId, "ledger"] as const,
 };
 

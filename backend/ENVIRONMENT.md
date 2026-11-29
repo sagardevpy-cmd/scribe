@@ -34,6 +34,11 @@ the app refuses to start unless `APP_SECRET` is set to a non-default value of at
 | `WHATSAPP_VERIFY_TOKEN` | *(empty)* | Placeholder for slice 4 webhook verification. |
 | `WORKER_HEARTBEAT_SECONDS` | `10` | Worker heartbeat interval. `/api/ready` reports the worker unhealthy after 30 s without a beat. |
 | `WORKER_POLL_SECONDS` | `1` | Idle poll interval of the job loop. |
+| `ARTIFACT_BACKEND` | `local` | `local` = files under `ARTIFACT_ROOT`. `postgres` = bytes in the RLS-scoped `artifact_blob` table (max 16 MB each), for hosts without a durable disk (D35). |
+| `RUN_WORKER_IN_PROCESS` | `false` | `true` runs the same durable worker loop as a task inside the API process (start on app startup, stop cleanly on shutdown). For single-service hosts. Do not combine with a separate worker unless you want two workers (safe: jobs are leased with SKIP LOCKED). |
+| `RUN_MIGRATIONS_ON_START` | `false` | Read by the image start command (`python -m app.release.serve`): runs `app.migrate` before uvicorn and exits if it fails. |
+| `PORT` | `8000` | Listen port used by the image start command (Render sets it). |
+| `RENDER_EXTERNAL_URL` | *(unset)* | Set by Render. Used as `APP_BASE_URL` only when `APP_BASE_URL` is not set. |
 
 Test-only (read by `tests/`, not the app): `TEST_DATABASE_URL` (superuser), `TEST_DATABASE_MIGRATION_URL`
 (`scribe_owner`), `TEST_DATABASE_URL_APP` (`scribe_app`) — printed by `scripts/test-db.sh url`; and the opt-in live
@@ -48,8 +53,60 @@ database, for the Compose `db` service and `scripts/test-db.sh`. Production must
 
 ## Entry points
 
-- API: `uvicorn app.main:app --host 0.0.0.0 --port 8000`
+- API: `python -m app.release.serve` (image default; uvicorn on `$PORT` or 8000, optional migrations first) or `uvicorn app.main:app --host 0.0.0.0 --port 8000`
 - Worker: `python -m app.worker` (SIGTERM/SIGINT stop it cleanly after the current job)
 - Migrations + grants: `python -m app.migrate` (advisory-locked, idempotent; exit code 0 on success)
 
 Install with `uv sync --frozen --no-dev` from `backend/`; the migrations ship inside the `app` package.
+
+## Complete variable list (generated from app/config.py)
+
+Empty values are ignored (the default applies), so a copied `.env.example` with blank lines does not override defaults. Regenerate this table from `Settings.model_fields` when settings change.
+
+| Variable | Default |
+|---|---|
+| `APP_ENV` | `development` |
+| `APP_BASE_URL / RENDER_EXTERNAL_URL` | `http://localhost:8000` |
+| `APP_SECRET` | `(development placeholder; required in production)` |
+| `DATABASE_URL` | `(local compose default)` |
+| `DATABASE_MIGRATION_URL` | `(local compose default)` |
+| `APP_DB_ROLE` | `scribe_app` |
+| `DB_POOL_SIZE` | `5` |
+| `ARTIFACT_ROOT` | `/data/artifacts` |
+| `ARTIFACT_BACKEND` | `local` |
+| `RUN_WORKER_IN_PROCESS` | `False` |
+| `FRONTEND_DIST` | `/app/frontend_dist` |
+| `TRUST_PROXY_HEADERS` | `False` |
+| `TRUSTED_PROXY_HOPS` | `1` |
+| `LOG_LEVEL` | `INFO` |
+| `SMS_OTP_PROVIDER` | `(empty)` |
+| `OTP_HMAC_SECRET` | `(empty)` |
+| `TWILIO_ACCOUNT_SID` | `(empty)` |
+| `TWILIO_AUTH_TOKEN` | `(development placeholder; required in production)` |
+| `TWILIO_VERIFY_SERVICE_SID` | `(empty)` |
+| `OTP_PHONE_HOURLY_LIMIT` | `5` |
+| `OTP_IP_HOURLY_LIMIT` | `20` |
+| `SAMPLE_SESSION_RATE_LIMIT_PER_HOUR / SAMPLE_IP_HOURLY_LIMIT` | `20` |
+| `SESSION_TTL_DAYS` | `30` |
+| `GEMINI_API_KEY` | `(development placeholder; required in production)` |
+| `SARVAM_API_KEY` | `(development placeholder; required in production)` |
+| `SARVAM_STT_MODEL` | `saaras:v4` |
+| `SARVAM_TIMEOUT_SECONDS` | `30.0` |
+| `GEMINI_MODEL` | `gemini-2.5-flash` |
+| `GEMINI_TIMEOUT_SECONDS` | `60.0` |
+| `FFMPEG_PATH` | `(empty)` |
+| `WHATSAPP_ACCESS_TOKEN` | `(development placeholder; required in production)` |
+| `WHATSAPP_PHONE_NUMBER_ID` | `(empty)` |
+| `WHATSAPP_APP_SECRET` | `(development placeholder; required in production)` |
+| `WHATSAPP_VERIFY_TOKEN` | `(development placeholder; required in production)` |
+| `WHATSAPP_BUSINESS_ACCOUNT_ID / WHATSAPP_WABA_ID` | `(empty)` |
+| `WHATSAPP_DISPLAY_NUMBER` | `(empty)` |
+| `WHATSAPP_GRAPH_VERSION` | `v26.0` |
+| `WHATSAPP_GRAPH_BASE_URL` | `https://graph.facebook.com` |
+| `WHATSAPP_MAX_BODY_BYTES` | `262144` |
+| `WHATSAPP_SEND_TIMEOUT_SECONDS` | `10.0` |
+| `WHATSAPP_TEMPLATE_NAME` | `(empty)` |
+| `WHATSAPP_TEMPLATE_LANGUAGE` | `en` |
+| `WHATSAPP_DOCUMENT_TEMPLATE_NAME` | `(empty)` |
+| `WORKER_HEARTBEAT_SECONDS` | `10.0` |
+| `WORKER_POLL_SECONDS` | `1.0` |

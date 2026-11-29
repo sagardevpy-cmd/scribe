@@ -67,6 +67,72 @@ def template_payload(row: dict[str, Any], settings: Settings) -> dict[str, Any]:
     }
 
 
+def document_payload(row: dict[str, Any], settings: Settings, media_id: str, use_template: bool) -> dict[str, Any]:
+    body = row["body"]
+    doc = {"id": media_id, "filename": body.get("filename") or "document.pdf"}
+    base = {"messaging_product": "whatsapp", "recipient_type": "individual", "to": row["to_wa_id"]}
+    caption = str(body.get("text") or "")[:1000]
+    if use_template:
+        return {
+            **base,
+            "type": "template",
+            "template": {
+                "name": settings.whatsapp_document_template_name,
+                "language": {"code": settings.whatsapp_template_language},
+                "components": [
+                    {"type": "header", "parameters": [{"type": "document", "document": doc}]},
+                    {"type": "body", "parameters": [{"type": "text", "text": caption}]},
+                ],
+            },
+        }
+    return {**base, "type": "document", "document": {**doc, "caption": caption}}
+
+
+async def _document_bytes(engine: AsyncEngine, settings: Settings, row: dict[str, Any]) -> bytes:
+    """Read the canonical PDF through the artifact store under the outbound row's own workspace scope."""
+    from app.artifacts import build_artifact_store
+    from app.db import set_scope
+
+    async with engine.begin() as conn:
+        await set_scope(conn, workspace_id=row["workspace_id"], user_id=None)
+        _, data = await build_artifact_store(settings).get(conn, UUID(row["body"]["artifact_id"]))
+    return data
+
+
+async def _upload_document(
+    engine: AsyncEngine, settings: Settings, client: httpx.AsyncClient, row: dict[str, Any], headers: dict[str, str]
+) -> str | None:
+    """Upload the PDF to /{phone_number_id}/media. No message exists yet, so any failure here is safe to retry."""
+    try:
+        data = await _document_bytes(engine, settings, row)
+    except Exception as exc:  # missing/corrupt artifact: nothing was sent
+        await _update(engine, row["id"], state="failed", last_error=f"document unavailable: {type(exc).__name__}")
+        return None
+    url = (
+        f"{settings.whatsapp_graph_base_url.rstrip('/')}/{settings.whatsapp_graph_version}/"
+        f"{settings.whatsapp_phone_number_id}/media"
+    )
+    filename = row["body"].get("filename") or "document.pdf"
+    try:
+        resp = await client.post(
+            url,
+            headers=headers,
+            data={"messaging_product": "whatsapp", "type": "application/pdf"},
+            files={"file": (filename, data, "application/pdf")},
+        )
+        media_id = resp.json().get("id") if resp.status_code == 200 else None
+    except (httpx.HTTPError, ValueError) as exc:
+        await _update(engine, row["id"], state="pending", last_error=f"media upload failed: {type(exc).__name__}")
+        raise RetryableSendError("media upload failed") from exc
+    if not media_id:
+        if 400 <= resp.status_code < 500 and resp.status_code != 429:
+            await _update(engine, row["id"], state="failed", last_error=f"media upload rejected ({resp.status_code})")
+            return None
+        await _update(engine, row["id"], state="pending", last_error=f"media upload failed ({resp.status_code})")
+        raise RetryableSendError("media upload failed")
+    return str(media_id)
+
+
 async def _update(engine: AsyncEngine, out_id: UUID, **fields: Any) -> None:
     sets = ", ".join(f"{k} = :{k}" for k in fields)
     async with engine.begin() as conn:
@@ -117,7 +183,12 @@ async def send_outbound(
                 or contact["last_inbound_at"] is None
                 or contact["last_inbound_at"] < utcnow() - SERVICE_WINDOW
             ):
-                if not settings.whatsapp_template_name:
+                template_name = (
+                    settings.whatsapp_document_template_name
+                    if row["message_type"] == "document"
+                    else settings.whatsapp_template_name
+                )
+                if not template_name:
                     await execute(
                         conn,
                         "UPDATE whatsapp_outbound SET state = 'blocked_window', updated_at = now(), "
@@ -142,7 +213,13 @@ async def send_outbound(
     headers = {"Authorization": f"Bearer {settings.whatsapp_access_token.get_secret_value()}"}
     try:
         async with httpx.AsyncClient(transport=transport, timeout=settings.whatsapp_send_timeout_seconds) as client:
-            body = template_payload(row, settings) if use_template else graph_payload(row)
+            if row["message_type"] == "document":
+                media_id = await _upload_document(engine, settings, client, row, headers)
+                if media_id is None:
+                    return "failed"
+                body = document_payload(row, settings, media_id, use_template)
+            else:
+                body = template_payload(row, settings) if use_template else graph_payload(row)
             resp = await client.post(url, json=body, headers=headers)
     except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
         # The request never left: safe to retry under the same row.

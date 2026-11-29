@@ -6,6 +6,7 @@ import hashlib
 import uuid
 from typing import Any
 
+from app.db import scoped_transaction
 from tests.conftest import ApiClient, superuser_sql
 from tests.voice_fakes import FIXTURES, tone_wav
 
@@ -80,12 +81,14 @@ async def test_audio_upload_sniffs_bytes_and_stores_original(owner: ApiClient, a
     assert r.status_code == 202, r.text
     first = r.json()
     row = superuser_sql(
-        "SELECT a.sha256, a.size_bytes, a.content_type, a.storage_path FROM source_message s "
+        "SELECT a.sha256, a.size_bytes, a.content_type, a.id FROM source_message s "
         "JOIN artifact a ON a.id = s.artifact_id WHERE s.id = %s",
         (first["source_id"],),
     )[0]
     assert row[0] == hashlib.sha256(ogg).hexdigest() and row[1] == len(ogg) and row[2] == "audio/ogg"
-    assert (app.state.settings.artifact_root / row[3]).read_bytes() == ogg
+    async with scoped_transaction(app.state.engine, workspace_id=uuid.UUID(owner.ws), user_id=None) as conn:
+        _, stored = await app.state.artifacts.get(conn, row[3])
+    assert stored == ogg
     again = await post_audio(owner, ogg, "req-audio-0001")
     assert again.status_code == 202 and again.json() == first
     assert superuser_sql("SELECT count(*) FROM artifact")[0][0] == 1

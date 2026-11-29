@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { api, queryKeys } from "../../api/endpoints";
-import { candidateDescription, candidateLabel, transcriptText, type CandidateBrief } from "../../api/voice";
+import { candidateDescription, candidateLabel, transcriptText, type CandidateBrief, type Clarification, type DraftCandidate } from "../../api/voice";
 import { Alert, Button, Card, TextField } from "../../components/ui";
 import { useWorkspace } from "../../state/workspace";
 import { CLARIFY, FAILED, timelineSteps, useJob, type StepState } from "./jobState";
@@ -32,6 +32,7 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
   const transcript = transcriptText(data);
   const draftIds = data?.draft_ids ?? [];
   const state = data?.state ?? "received";
+  const failed = FAILED.has(state) || data?.stage === "rejected" || data?.stage === "failed";
   const current = steps.find((s) => s.state === "active" || s.state === "failed") ?? steps[steps.length - 1];
 
   return (
@@ -73,7 +74,14 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
         </div>
       ) : null}
 
-      {FAILED.has(state) || data?.stage === "rejected" || data?.stage === "failed" ? (
+      {data?.reply && !CLARIFY.has(state) && !failed ? (
+        <div className="mt-3 rounded-xl border border-stone-300 bg-white p-3" data-testid="job-reply">
+          <p className="text-sm font-semibold text-stone-700">TradeScribe</p>
+          <p className="break-words">{data.reply}</p>
+        </div>
+      ) : null}
+
+      {failed ? (
         <div className="mt-3">
           <Alert tone="error" title="This note could not be processed">
             {(state === "too_long" ? data?.clarification?.question : null) ?? data?.error?.message ?? "Nothing was saved. Record again, or type the sale below."}
@@ -91,10 +99,10 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
 
       {data?.clarification && CLARIFY.has(state) ? (
         <ClarificationBox
-          question={data.clarification.question}
-          candidates={Object.values(data.clarification.candidates ?? {}).flat()}
+          clarification={data.clarification}
+          originalText={transcript}
           busy={answering}
-          onAnswer={(text) => onAnswer({ text, draftId: data.clarification?.draft_id ?? draftIds[0] ?? null })}
+          onAnswer={(text, draftId) => onAnswer({ text, draftId: draftId !== undefined ? draftId : (data.clarification?.draft_id ?? draftIds[0] ?? null) })}
         />
       ) : null}
 
@@ -112,16 +120,25 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
 }
 
 function ClarificationBox({
-  question,
-  candidates,
+  clarification,
+  originalText,
   busy,
   onAnswer,
 }: {
-  question: string;
-  candidates: CandidateBrief[];
+  clarification: Clarification;
+  originalText: string | null;
   busy: boolean;
-  onAnswer: (text: string) => void;
+  onAnswer: (text: string, draftId?: string | null) => void;
 }) {
+  const question = clarification.question;
+  const missing = clarification.missing_fields ?? [];
+  const raw = clarification.candidates ?? {};
+  const candidates = Object.entries(raw)
+    .filter(([k]) => k !== "draft" && k !== "duplicate_of")
+    .flatMap(([, v]) => v as CandidateBrief[]);
+  const draftChoices = missing.includes("draft") ? ((raw["draft"] ?? []) as DraftCandidate[]) : [];
+  const fixedChoices = clarification.choices ?? [];
+  const newBuyerFirst = missing.includes("confirm_new_buyer");
   const [text, setText] = useState("");
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -130,6 +147,38 @@ function ClarificationBox({
   return (
     <div className="mt-3 rounded-xl border-2 border-amber-500 bg-amber-50 p-3" data-testid="clarification">
       <p className="text-lg font-bold text-amber-950">{question}</p>
+      {newBuyerFirst ? (
+        <p className="mt-2 rounded-lg bg-white px-3 py-2 font-semibold" data-testid="confirm-new-buyer">
+          Confirm the new buyer first (below). The sale will then be drafted automatically; nothing is saved until you confirm it.
+        </p>
+      ) : null}
+      {draftChoices.length > 0 ? (
+        <ul className="mt-2 flex flex-col gap-2" aria-label="Which draft">
+          {draftChoices.map((d) => (
+            <li key={d.ref}>
+              <button
+                type="button"
+                disabled={busy || !originalText}
+                onClick={() => originalText && onAnswer(originalText, d.ref)}
+                className="flex min-h-12 w-full flex-col items-start rounded-xl border-2 border-stone-300 bg-white px-3 py-2 text-left hover:border-brand-800 disabled:opacity-60"
+                data-testid="clarification-draft-choice"
+              >
+                <span className="font-semibold">{d.summary ?? d.kind.replace(/_/g, " ")}</span>
+                <span className="text-sm text-stone-700">Apply the change to this draft · {d.status.replace(/_/g, " ")}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {fixedChoices.length > 0 ? (
+        <div className="mt-2 flex flex-col gap-2 sm:flex-row" data-testid="clarification-fixed-choices">
+          {fixedChoices.map((c) => (
+            <Button key={c} variant="secondary" disabled={busy} onClick={() => onAnswer(c, null)}>
+              {c}
+            </Button>
+          ))}
+        </div>
+      ) : null}
       {candidates.length > 0 ? (
         <ul className="mt-2 flex flex-col gap-2" aria-label="Choices">
           {candidates.map((c) => (

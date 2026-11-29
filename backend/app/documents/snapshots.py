@@ -44,6 +44,60 @@ def _live(rows: list[dict[str, Any]], reversed_ids: set[UUID]) -> list[dict[str,
     return [r for r in rows if r["business_event_id"] not in reversed_ids]
 
 
+async def _adjustments(conn: AsyncConnection, rev: set[UUID], where: str, params: dict[str, Any]) -> list[dict]:
+    """Live commission true-ups (commission_adjustment) after amendments; signed amounts per side."""
+    rows = await fetch_all(
+        conn,
+        f"""
+        SELECT c.side, c.amount_paise, c.party_id, c.business_event_id, e.effective_date, l.short_ref AS lot_ref
+        FROM commission_adjustment c JOIN business_event e ON e.id = c.business_event_id
+        JOIN lot l ON l.id = c.lot_id
+        WHERE {where} ORDER BY e.effective_date, c.created_at, c.id
+        """,
+        params,
+    )
+    return _live(rows, rev)
+
+
+def _adj_wire(rows: list[dict]) -> list[dict[str, Any]]:
+    return [
+        {
+            "date": r["effective_date"].isoformat(),
+            "lot_ref": r["lot_ref"],
+            "side": r["side"],
+            "amount_paise": _p(r["amount_paise"]),
+        }
+        for r in rows
+    ]
+
+
+def _side(rows: list[dict], side: str) -> int:
+    return sum(r["amount_paise"] for r in rows if r["side"] == side)
+
+
+async def _merged(conn: AsyncConnection, party_id: UUID, day: date, own: dict[str, str]) -> dict[str, Any]:
+    """Kept party after a merge: each merged-away source's own balances as of the day, listed separately, plus
+    the combined total (app.dayclose.merge aggregation rule). Nothing is moved; history stays on each source."""
+    from app.dayclose.merge import merged_sources
+
+    sources = []
+    total = {k: int(v) for k, v in own.items()}
+    for sid in await merged_sources(conn, party_id):
+        row = await fetch_one(conn, "SELECT short_ref, display_name FROM party WHERE id = :id", {"id": sid})
+        bal = await _balances(conn, sid, day)
+        sources.append(
+            {
+                "party_id": str(sid),
+                "ref": row["short_ref"] if row else None,
+                "name": row["display_name"] if row else None,
+                "closing": bal,
+            }
+        )
+        for k, v in bal.items():
+            total[k] = total.get(k, 0) + int(v)
+    return {"merged_sources": sources, "combined_closing": {k: _p(v) for k, v in total.items()}}
+
+
 async def _business(conn: AsyncConnection, workspace_id: UUID) -> dict[str, Any]:
     row = await fetch_one(
         conn,
@@ -92,7 +146,8 @@ async def _balances(conn: AsyncConnection, party_id: UUID, as_of: date, *, befor
           coalesce(sum(l.credit_paise - l.debit_paise) FILTER (WHERE l.account = 'farmer_payable'), 0) AS fp,
           coalesce(sum(l.debit_paise - l.credit_paise)
                    FILTER (WHERE l.account = 'farmer_advance_receivable'), 0) AS fa,
-          coalesce(sum(l.credit_paise - l.debit_paise) FILTER (WHERE l.account = 'party_credit'), 0) AS pc
+          coalesce(sum(l.credit_paise - l.debit_paise) FILTER (WHERE l.account = 'party_credit'), 0) AS pc,
+          coalesce(sum(l.debit_paise - l.credit_paise) FILTER (WHERE l.account = 'fee_receivable'), 0) AS fr
         FROM journal_line l JOIN journal j ON j.id = l.journal_id
         WHERE l.party_id = :pid AND j.effective_date {op} :d
         """,
@@ -104,6 +159,7 @@ async def _balances(conn: AsyncConnection, party_id: UUID, as_of: date, *, befor
         "farmer_payable_paise": _p(row["fp"]),
         "farmer_advance_paise": _p(row["fa"]),
         "party_credit_paise": _p(row["pc"]),
+        "fee_receivable_paise": _p(row["fr"]),
     }
 
 
@@ -219,7 +275,10 @@ async def lot_patti_snapshot(conn: AsyncConnection, workspace_id: UUID, lot_id: 
     gross = sum(s["gross_paise"] for s in full)
     farmer_fee = sum(s["farmer_fee_paise"] for s in sales)
     farmer_fee_full = sum(s["farmer_fee_paise"] for s in full)
-    buyer_fee = sum(s["buyer_fee_paise"] for s in sales)
+    adjustments = await _adjustments(conn, rev, "c.lot_id = :lot", {"lot": lot_id})
+    events += [a["business_event_id"] for a in adjustments]
+    farmer_fee_full += _side(adjustments, "farmer")
+    buyer_fee = sum(s["buyer_fee_paise"] for s in sales) + _side(adjustments, "buyer")
 
     settlements = await fetch_all(
         conn,
@@ -285,11 +344,12 @@ async def lot_patti_snapshot(conn: AsyncConnection, workspace_id: UUID, lot_id: 
     totals["remaining_payable_paise"] = totals["net_payable_paise"] - prior
     totals["buyer_fee_paise"] = buyer_fee
     totals["fee_only_gross_paise"] = sum(s["gross_paise"] for s in fee_only)
-    totals["fee_only_farmer_fee_paise"] = farmer_fee - farmer_fee_full
+    totals["fee_only_farmer_fee_paise"] = farmer_fee - sum(s["farmer_fee_paise"] for s in full)
     # Payouts are recorded against the farmer account, not a lot; show the account position separately.
     account = await _balances(conn, lot["farmer_id"], date.max)
     totals["farmer_account_payable_paise"] = int(account["farmer_payable_paise"])
     totals["farmer_account_advance_paise"] = int(account["farmer_advance_paise"])
+    totals["farmer_account_fee_due_paise"] = int(account["fee_receivable_paise"])
 
     is_open = lot["status"] != "closed"
     snapshot = {
@@ -310,6 +370,7 @@ async def lot_patti_snapshot(conn: AsyncConnection, workspace_id: UUID, lot_id: 
         "quantities": quantities,
         "sales": [_sale_line(s) for s in sales],
         "fee_only": bool(fee_only) and not full,
+        "commission_adjustments": _adj_wire(adjustments),
         "payouts": [
             {
                 "date": p["effective_date"].isoformat(),
@@ -396,9 +457,14 @@ async def farmer_daily_snapshot(
     payments = _live(payments, rev)
     events += [p["business_event_id"] for p in payments]
     full = [s for s in sales if s["deal_mode"] == "full_settlement"]
+    day_adj = await _adjustments(
+        conn, rev, "l.farmer_id = :farmer AND e.effective_date = :d", {"farmer": farmer_id, "d": day}
+    )
+    events += [a["business_event_id"] for a in day_adj]
     snapshot = {
         "schema": SNAPSHOT_VERSION,
         "type": "farmer_daily_patti",
+        "commission_adjustments": _adj_wire(day_adj),
         "business": await _business(conn, workspace_id),
         "farmer": farmer,
         "date": day.isoformat(),
@@ -422,13 +488,14 @@ async def farmer_daily_snapshot(
         ],
         "totals": {
             "gross_paise": _p(sum(s["gross_paise"] for s in full)),
-            "farmer_commission_paise": _p(sum(s["farmer_fee_paise"] for s in full)),
-            "buyer_fee_paise": _p(sum(s["buyer_fee_paise"] for s in sales)),
+            "farmer_commission_paise": _p(sum(s["farmer_fee_paise"] for s in full) + _side(day_adj, "farmer")),
+            "buyer_fee_paise": _p(sum(s["buyer_fee_paise"] for s in sales) + _side(day_adj, "buyer")),
             "settled_net_paise": _p(sum(s["net_paise"] for s in settlements)),
             "advance_recovered_paise": _p(sum(s["recovery_paise"] for s in settlements)),
             "paid_today_paise": _p(sum(p["amount_paise"] for p in payments)),
         },
-        "closing": await _balances(conn, farmer_id, day),
+        "closing": (closing := await _balances(conn, farmer_id, day)),
+        **(await _merged(conn, farmer_id, day, closing)),
     }
     return snapshot, events
 
@@ -457,10 +524,18 @@ async def buyer_statement_snapshot(
         {"buyer": buyer_id, "d": day},
     )
     collections = _live(collections, rev)
-    events = [s["business_event_id"] for s in sales] + [c["business_event_id"] for c in collections]
+    buyer_adj = await _adjustments(
+        conn, rev, "c.side = 'buyer' AND c.party_id = :buyer AND e.effective_date = :d", {"buyer": buyer_id, "d": day}
+    )
+    events = (
+        [s["business_event_id"] for s in sales]
+        + [c["business_event_id"] for c in collections]
+        + [a["business_event_id"] for a in buyer_adj]
+    )
     snapshot = {
         "schema": SNAPSHOT_VERSION,
         "type": "buyer_statement",
+        "commission_adjustments": _adj_wire(buyer_adj),
         "business": await _business(conn, workspace_id),
         "buyer": buyer,
         "date": day.isoformat(),
@@ -476,11 +551,12 @@ async def buyer_statement_snapshot(
         ],
         "totals": {
             "gross_paise": _p(sum(s["gross_paise"] for s in sales if s["deal_mode"] == "full_settlement")),
-            "buyer_fee_paise": _p(sum(s["buyer_fee_paise"] for s in sales)),
+            "buyer_fee_paise": _p(sum(s["buyer_fee_paise"] for s in sales) + _side(buyer_adj, "buyer")),
             "buyer_labour_paise": _p(sum(s["buyer_labour_paise"] for s in sales)),
             "buyer_transport_paise": _p(sum(s["buyer_transport_paise"] for s in sales)),
             "collected_paise": _p(sum(c["amount_paise"] for c in collections)),
         },
-        "closing": await _balances(conn, buyer_id, day),
+        "closing": (closing := await _balances(conn, buyer_id, day)),
+        **(await _merged(conn, buyer_id, day, closing)),
     }
     return snapshot, events

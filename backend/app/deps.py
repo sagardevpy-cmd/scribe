@@ -58,7 +58,10 @@ def client_ip(request: Request) -> str:
     if settings.trust_proxy_headers:
         forwarded = request.headers.get("x-forwarded-for")
         if forwarded:
-            return forwarded.split(",")[0].strip()
+            # Leftmost entries are client-controlled; trust only what our own proxies appended.
+            hops = [h.strip() for h in forwarded.split(",") if h.strip()]
+            if hops:
+                return hops[max(len(hops) - settings.trusted_proxy_hops, 0)]
     return request.client.host if request.client else "unknown"
 
 

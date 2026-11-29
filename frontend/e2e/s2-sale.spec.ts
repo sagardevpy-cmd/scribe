@@ -24,6 +24,9 @@ test("manual sale: preview, edit rate creates new version, confirm decreases sto
   await expect(page.getByTestId("sale-stock-after")).toHaveText("28 crates");
   await expect(page.getByTestId("sale-buyer-due-after")).toContainText("₹4,080.00");
   await expect(page.getByText("Version 1")).toBeVisible();
+  await expect(page.getByText("रमेश कुमार").first()).toBeVisible();
+  const confirmBox = await page.getByRole("button", { name: "Confirm and save" }).boundingBox();
+  expect(confirmBox?.height ?? 0, "confirm button touch target").toBeGreaterThanOrEqual(44);
 
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page.getByLabel("Rate", { exact: true }).fill("330");

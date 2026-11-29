@@ -17,7 +17,7 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from app.artifacts import LocalArtifactStore
+from app.artifacts import ArtifactStore
 from app.context import workspace_transaction
 from app.db import execute, fetch_one, jsonb
 from app.errors import AppError, conflict, not_found, validation
@@ -172,7 +172,7 @@ async def add_event(
 
 async def ingest_source(
     engine: AsyncEngine,
-    artifacts: LocalArtifactStore,
+    artifacts: ArtifactStore,
     actor: Actor,
     workspace_id: UUID,
     env: SourceEnvelope,
@@ -199,7 +199,7 @@ async def ingest_source(
 
 async def _ingest(
     engine: AsyncEngine,
-    artifacts: LocalArtifactStore,
+    artifacts: ArtifactStore,
     actor: Actor,
     workspace_id: UUID,
     env: SourceEnvelope,

@@ -56,27 +56,36 @@ async def _reminder_job(conn: AsyncConnection, job: dict[str, Any]) -> None:
     await day_close_reminder(conn, UUID(str(job["workspace_id"])), date.fromisoformat(job["payload"]["local_date"]))
 
 
-async def _whatsapp_webhook_job(conn: AsyncConnection, job: dict[str, Any]) -> None:
+async def _whatsapp_webhook_job(engine: AsyncEngine, settings: Settings, job: dict[str, Any]) -> None:
     from app.channels.service import process_delivery
 
-    await process_delivery(conn.engine, UUID(job["payload"]["delivery_id"]), _settings())
+    await process_delivery(engine, UUID(job["payload"]["delivery_id"]), settings)
 
 
-async def _whatsapp_send_job(conn: AsyncConnection, job: dict[str, Any]) -> None:
+async def _whatsapp_route_job(engine: AsyncEngine, settings: Settings, job: dict[str, Any]) -> None:
+    from app.channels.service import route_inbound
+
+    await route_inbound(engine, settings, UUID(job["payload"]["inbound_id"]))
+
+
+async def _whatsapp_send_job(engine: AsyncEngine, settings: Settings, job: dict[str, Any]) -> None:
     from app.channels.outbox import send_outbound
 
-    await send_outbound(conn.engine, UUID(job["payload"]["outbound_id"]), _settings())
+    await send_outbound(engine, UUID(job["payload"]["outbound_id"]), settings)
 
 
-async def _whatsapp_followup_job(conn: AsyncConnection, job: dict[str, Any]) -> None:
+async def _whatsapp_followup_job(engine: AsyncEngine, settings: Settings, job: dict[str, Any]) -> None:
     from app.channels.service import followup
 
-    await followup(conn.engine, job["payload"])
+    await followup(engine, job["payload"])
 
 
-JOB_HANDLERS = {
-    "whatsapp_followup": _whatsapp_followup_job,
-    "day_close_reminder": _reminder_job,
+JOB_HANDLERS = {"day_close_reminder": _reminder_job}
+
+# Network I/O (Graph API, intake pipeline) runs in these, each managing its own short transactions.
+ENGINE_HANDLERS = {
     "whatsapp_webhook": _whatsapp_webhook_job,
+    "whatsapp_route": _whatsapp_route_job,
     "whatsapp_send": _whatsapp_send_job,
+    "whatsapp_followup": _whatsapp_followup_job,
 }

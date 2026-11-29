@@ -87,6 +87,16 @@ export function CollectionDraftCard(props: ExtensionProps) {
         <h2 id="collection-title" className="text-lg font-bold">
           Money received from buyer
         </h2>
+        {(p.missing_fields ?? []).includes("allocations") ? (
+          <p className="mt-2 rounded-lg bg-amber-100 px-3 py-2 font-semibold text-amber-950" data-testid="collection-blocked">
+            The chosen allocation no longer fits the open dues. Change the allocation or use oldest first; nothing can be saved until then.
+          </p>
+        ) : null}
+        {(p.missing_fields ?? []).includes("amount_paise") ? (
+          <p className="mt-2 rounded-lg bg-amber-100 px-3 py-2 font-semibold text-amber-950" data-testid="collection-blocked">
+            This amount is more than can be applied (the buyer&apos;s credit or open dues). Change the amount below; nothing can be saved until then.
+          </p>
+        ) : null}
         <PartyBlock label="Buyer" party={p["party"] ?? p["buyer"]} />
         <p className="mt-3" data-testid="collection-amount">
           <Amount paise={paise(pv(draft, "amount_paise"))} size="xl" />

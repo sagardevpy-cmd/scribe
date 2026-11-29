@@ -232,15 +232,16 @@ async def test_amount_received_finer_than_paise_is_rejected_not_rounded(
 
 
 async def test_adk_sessions_are_keyed_by_workspace_and_actor(owner: ApiClient, client_factory: Any) -> None:
-    """Same conversation UUID under two workspace:actor keys never shares ADK events (no model call)."""
+    """Same conversation UUID under two workspace:actor keys never shares ADK events, and RLS on adk.* hides
+    another tenant's session from the runtime role even when it asks for that key (no model call)."""
     import uuid
 
     from google.adk.events import Event
     from google.genai import types
 
-    from app.voice.agent import APP_NAME, AdkGeminiInterpreter, session_user_id
+    from app.voice.agent import APP_NAME, AdkGeminiInterpreter, adk_scope, session_user_id
     from app.voice.ports import TurnInput
-    from tests.conftest import APP_URL
+    from tests.conftest import APP_URL, app_connection
 
     other = client_factory()
     await other.login("+919800000777")
@@ -252,14 +253,173 @@ async def test_adk_sessions_are_keyed_by_workspace_and_actor(owner: ApiClient, c
     try:
         svc = interp.sessions
         for turn, text in ((a, "owner turn"), (b, "other turn")):
-            session = await svc.create_session(app_name=APP_NAME, user_id=session_user_id(turn), session_id=conv)
-            event = Event(author="user", content=types.Content(role="user", parts=[types.Part(text=text)]))
-            await svc.append_event(session, event)
-        sa = await svc.get_session(app_name=APP_NAME, user_id=session_user_id(a), session_id=conv)
-        sb = await svc.get_session(app_name=APP_NAME, user_id=session_user_id(b), session_id=conv)
-        assert sa is not None and sb is not None
+            with adk_scope(turn.workspace_id, turn.actor_user_id):
+                session = await svc.create_session(app_name=APP_NAME, user_id=session_user_id(turn), session_id=conv)
+                event = Event(author="user", content=types.Content(role="user", parts=[types.Part(text=text)]))
+                await svc.append_event(session, event)
+        with adk_scope(a.workspace_id, a.actor_user_id):
+            sa = await svc.get_session(app_name=APP_NAME, user_id=session_user_id(a), session_id=conv)
+            stolen = await svc.get_session(app_name=APP_NAME, user_id=session_user_id(b), session_id=conv)
+        with adk_scope(b.workspace_id, b.actor_user_id):
+            sb = await svc.get_session(app_name=APP_NAME, user_id=session_user_id(b), session_id=conv)
+        assert sa is not None and sb is not None and stolen is None
         assert [e.content.parts[0].text for e in sa.events] == ["owner turn"]
         assert [e.content.parts[0].text for e in sb.events] == ["other turn"]
         assert session_user_id(a) == f"{owner.ws}:{a.actor_user_id}"
+        # without the trusted scope the ADK store yields nothing and refuses writes
+        assert await svc.get_session(app_name=APP_NAME, user_id=session_user_id(a), session_id=conv) is None
     finally:
         await interp.aclose()
+    conn = await app_connection(owner.ws, a.actor_user_id)
+    try:
+        cur = await conn.execute("SELECT user_id FROM adk.sessions UNION ALL SELECT user_id FROM adk.events")
+        rows = {r[0] for r in await cur.fetchall()}
+        assert rows == {session_user_id(a)}
+        cur = await conn.execute("SELECT count(*) FROM adk.events WHERE user_id = %s", (session_user_id(b),))
+        assert (await cur.fetchone())[0] == 0
+    finally:
+        await conn.close()
+    assert superuser_sql("SELECT count(*) FROM adk.events WHERE session_id = %s", (conv,)) == [(2,)]
+
+
+async def test_adk_session_events_survive_a_new_engine(owner: ApiClient) -> None:
+    """ADK-02: a fresh service/engine (restart) reads the persisted session events."""
+    import uuid
+
+    from google.adk.events import Event
+    from google.genai import types
+
+    from app.voice.agent import APP_NAME, AdkGeminiInterpreter, adk_scope
+    from tests.conftest import APP_URL
+
+    uid = str((await actor_for(owner)).user_id)
+    key, conv = f"{owner.ws}:{uid}", str(uuid.uuid4())
+    first = AdkGeminiInterpreter("unused-key", APP_URL)
+    with adk_scope(owner.ws or "", uid):
+        session = await first.sessions.create_session(app_name=APP_NAME, user_id=key, session_id=conv)
+        for text in ("turn one", "turn two"):
+            ev = Event(author="user", content=types.Content(role="user", parts=[types.Part(text=text)]))
+            await first.sessions.append_event(session, ev)
+    await first.aclose()
+    second = AdkGeminiInterpreter("unused-key", APP_URL)
+    try:
+        with adk_scope(owner.ws or "", uid):
+            again = await second.sessions.get_session(app_name=APP_NAME, user_id=key, session_id=conv)
+        assert again is not None and [e.content.parts[0].text for e in again.events] == ["turn one", "turn two"]
+    finally:
+        await second.aclose()
+
+
+async def test_model_turn_holds_no_transaction_and_turns_are_serialised(
+    owner: ApiClient, app: Any, market: dict
+) -> None:
+    import asyncio
+
+    from tests.voice_fakes import golden_script
+
+    seen: dict[str, Any] = {"active": 0, "max": 0, "idle_in_tx": [], "lease": []}
+
+    async def script(turn: Any, tools: Any) -> str:
+        seen["active"] += 1
+        seen["max"] = max(seen["max"], seen["active"])
+        seen["idle_in_tx"].append(
+            superuser_sql(
+                "SELECT count(*) FROM pg_stat_activity WHERE usename = 'scribe_app' "
+                "AND state LIKE 'idle in transaction%%'"
+            )[0][0]
+        )
+        seen["lease"].append(
+            superuser_sql(
+                "SELECT turn_lease_holder IS NOT NULL FROM conversation WHERE id = %s", (turn.conversation_id,)
+            )[0][0]
+        )
+        await asyncio.sleep(0.3)
+        reply = await golden_script(turn, tools)
+        seen["active"] -= 1
+        return reply
+
+    a = await send_text(owner, GOLDEN_TEXT, "req-lease-0001")
+    b = await send_text(owner, GOLDEN_TEXT.replace("chalees", "tees"), "req-lease-0002")
+    providers = fakes(interpreter=FakeInterpreter(script))
+    with override_providers(providers):
+        w1 = Worker(app.state.engine, app.state.settings, worker_id="lease-w1")
+        w2 = Worker(app.state.engine, app.state.settings, worker_id="lease-w2")
+        await asyncio.gather(w1.drain(), w2.drain())
+    assert seen["max"] == 1 and len(seen["lease"]) == 2 and all(seen["lease"])
+    c = await send_text(owner, GOLDEN_TEXT + ", dusri gaadi", "req-lease-0003")
+    seen["idle_in_tx"].clear()
+    await drain(app, providers)
+    # with a single worker and no other activity, nothing sits in an open transaction during the model turn
+    assert seen["idle_in_tx"] == [0]
+    assert (await status(owner, c))["stage"] == "drafted"
+    assert superuser_sql("SELECT turn_lease_holder FROM conversation") == [(None,)]
+    assert (await status(owner, a))["stage"] == "drafted" and (await status(owner, b))["stage"] == "drafted"
+
+
+async def test_ambiguous_comma_number_is_clarified_never_guessed(owner: ApiClient, app: Any, market: dict) -> None:
+    from app.voice.tools import _exact_number
+
+    assert [_exact_number(v) for v in ("1,20,000", "120,000", "12,00,000", "1,200,000")] == [
+        "120000",
+        "120000",
+        "1200000",
+        "1200000",
+    ]
+    assert [_exact_number(v) for v in ("12,5", "1,2", "12,50", "1,00", "1,2000")] == [None] * 5
+
+    async def script(turn: Any, tools: Any) -> str:
+        await tools.propose_sale(
+            farmer_query="Ramesh",
+            crop="tamatar",
+            buyer_query="Salim",
+            quantity="12,5",
+            unit="crate",
+            rate_rupees="340",
+            payment_mode="credit",
+        )
+        return "ok"
+
+    receipt = await send_text(owner, "Ramesh ka tamatar 12,5 crate", "req-comma-0001")
+    await drain(app, fakes(interpreter=FakeInterpreter(script)))
+    st = await status(owner, receipt)
+    assert st["stage"] == "clarification" and st["draft_ids"] == []
+    assert st["clarification"]["missing_fields"] == ["quantity"] and "12,5" in st["clarification"]["question"]
+
+
+async def test_model_save_claim_is_replaced_by_deterministic_draft_text(
+    owner: ApiClient, app: Any, market: dict
+) -> None:
+    from tests.voice_fakes import golden_script
+
+    async def script(turn: Any, tools: Any) -> str:
+        await golden_script(turn, tools)
+        return "Sale record kar li hai, ho gaya!"
+
+    receipt = await send_text(owner, GOLDEN_TEXT, "req-honest-001")
+    await drain(app, fakes(interpreter=FakeInterpreter(script)))
+    st = await status(owner, receipt)
+    assert st["stage"] == "drafted"
+    reply = st["reply"]
+    assert reply.startswith("Draft ready (not saved yet): Sale 12 crate Tomato to Salim at ₹340.00/crate = ₹4,080.00")
+    assert "credit" in reply and "Review and confirm to save." in reply and "record kar" not in reply
+    events = (await owner.get(f"/api/conversations/{receipt['conversation_id']}/events")).json()["items"]
+    assistant = [e for e in events if e["kind"] == "assistant"]
+    assert [e["body"]["text"] for e in assistant] == [reply] and assistant[0]["body"]["generated"] == "server"
+    assert all("record kar" not in str(e["body"]) for e in events)
+
+
+async def test_clarification_with_save_claim_is_neutralised(owner: ApiClient, app: Any, market: dict) -> None:
+    from app.voice.replies import claims_save, guard_question
+
+    async def script(turn: Any, tools: Any) -> str:
+        await tools.ask_clarification("Which buyer?", ["buyer"])
+        return "Sale darj ho gaya, buyer kaun hai?"
+
+    receipt = await send_text(owner, "kuch bikri", "req-honest-002")
+    await drain(app, fakes(interpreter=FakeInterpreter(script)))
+    st = await status(owner, receipt)
+    assert st["stage"] == "clarification" and st["draft_ids"] == []
+    assert st["clarification"]["question"] == "Please tell me the buyer." == st["reply"]
+    for claim in ("Saved.", "record kar diya", "सेल दर्ज हो गई", "entry ho gayi", "Posted to ledger"):
+        assert claims_save(claim) and guard_question(claim, "Q?") == "Q?"
+    assert guard_question("Rate kitna hai?", "Q?") == "Rate kitna hai?"

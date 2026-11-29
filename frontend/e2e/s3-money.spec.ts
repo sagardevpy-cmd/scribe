@@ -73,6 +73,26 @@ test("settlement on golden-like data: gross 13,220, fee 793, labour 200; then lo
   const download = page.waitForEvent("download");
   await page.getByTestId("issued-document").getByTestId("download-pdf").click();
   expect((await download).suggestedFilename()).toMatch(/\.pdf$/);
+
+  // Optional farmer delivery: preview only; honest not-configured state, no simulated send.
+  await page.getByTestId("issued-document").getByRole("button", { name: "Send to farmer on WhatsApp" }).click();
+  await page.getByLabel("Farmer's WhatsApp number").fill("+919812345678");
+  await page.getByTestId("delivery-preview").click();
+  await page.waitForURL(/\/drafts\//);
+  await expect(page.getByRole("heading", { level: 1, name: "Check statement delivery" })).toBeVisible();
+  await expect(page.getByTestId("delivery-destination")).not.toContainText("9812345678");
+  const cfg = await page.evaluate(async () => (await (await fetch("/api/config")).json()) as { providers: { whatsapp: { configured: boolean } } });
+  if (!cfg.providers.whatsapp.configured) {
+    await expect(page.getByTestId("delivery-not-configured")).toBeVisible();
+    await expect(page.getByTestId("delivery-eligible")).toHaveText("No");
+    await expect(page.getByRole("button", { name: "Confirm and save" })).toBeDisabled();
+    await expect(page.getByText("WhatsApp is not set up on this server, so this cannot be sent.")).toBeVisible();
+  } else {
+    await expect(page.getByTestId("delivery-eligible")).toHaveText("Yes");
+  }
+  await expectNoAxeViolations(page, "delivery draft preview");
+  await page.getByRole("button", { name: "Cancel draft" }).click();
+  await expect(page.getByTestId("draft-status")).toContainText("Cancelled");
 });
 
 test("farmer-day settlement from party detail previews the day's sales and confirms", async ({ page }) => {

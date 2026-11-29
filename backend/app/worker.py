@@ -19,12 +19,14 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.config import Settings, get_settings
+from app.dayclose.jobs import ENGINE_HANDLERS as S4_ENGINE_HANDLERS
 from app.dayclose.jobs import JOB_HANDLERS as S4_JOB_HANDLERS
 from app.dayclose.jobs import configure as configure_s4_jobs
 from app.dayclose.jobs import enqueue_due_reminders
 from app.db import create_engine, execute, fetch_one, scoped_transaction, set_local, set_scope
 from app.domain.values import utcnow
 from app.voice.pipeline import ENGINE_JOB_HANDLERS as VOICE_JOB_HANDLERS
+from app.voice.resume import on_receipt as voice_on_receipt
 
 log = logging.getLogger("app.worker")
 
@@ -40,7 +42,9 @@ async def _noop(conn: AsyncConnection, job: dict[str, Any]) -> None:
 
 async def _receipt_outbox(conn: AsyncConnection, job: dict[str, Any]) -> None:
     outbox_id = UUID(job["payload"]["outbox_id"])
-    row = await fetch_one(conn, "SELECT id, state FROM outbox WHERE id = :id FOR UPDATE", {"id": outbox_id})
+    row = await fetch_one(
+        conn, "SELECT id, state, kind, payload FROM outbox WHERE id = :id FOR UPDATE", {"id": outbox_id}
+    )
     if row is None:
         raise LookupError("outbox row not visible in job workspace")
     if row["state"] == "pending":
@@ -50,7 +54,13 @@ async def _receipt_outbox(conn: AsyncConnection, job: dict[str, Any]) -> None:
             "WHERE id = :id",
             {"id": outbox_id},
         )
+        if row["kind"] == "receipt":
+            for hook in RECEIPT_HOOKS:
+                await hook(conn, job["workspace_id"], row["payload"])
 
+
+# Post-commit reactions to confirmed receipts (same transaction as the outbox delivery mark, so durable).
+RECEIPT_HOOKS: list[Callable[[AsyncConnection, Any, dict[str, Any]], Awaitable[None]]] = [voice_on_receipt]
 
 HANDLERS: dict[str, Handler] = {"noop": _noop, "receipt_outbox": _receipt_outbox}
 HANDLERS.update(S4_JOB_HANDLERS)
@@ -58,6 +68,7 @@ HANDLERS.update(S4_JOB_HANDLERS)
 # Handlers that manage their own short transactions (provider calls must not run inside one).
 EngineHandler = Callable[[AsyncEngine, Settings, dict[str, Any]], Awaitable[None]]
 ENGINE_HANDLERS: dict[str, EngineHandler] = dict(VOICE_JOB_HANDLERS)
+ENGINE_HANDLERS.update(S4_ENGINE_HANDLERS)
 
 
 def backoff(attempts: int) -> timedelta:
@@ -65,9 +76,16 @@ def backoff(attempts: int) -> timedelta:
 
 
 class Worker:
-    def __init__(self, engine: AsyncEngine, settings: Settings, worker_id: str | None = None):
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        settings: Settings,
+        worker_id: str | None = None,
+        lease: timedelta = LEASE,
+    ):
         self.engine = engine
         self.settings = settings
+        self.lease = lease
         self.worker_id = worker_id or f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
         self.stopping = asyncio.Event()
         configure_s4_jobs(settings)
@@ -117,7 +135,7 @@ class Worker:
                 conn,
                 "UPDATE job SET state = 'running', attempts = attempts + 1, lease_until = :lease, leased_by = :by, "
                 "updated_at = now() WHERE id = :id",
-                {"lease": utcnow() + LEASE, "by": self.worker_id, "id": job["id"]},
+                {"lease": utcnow() + self.lease, "by": self.worker_id, "id": job["id"]},
             )
             job["attempts"] += 1
             return job
@@ -147,12 +165,46 @@ class Worker:
                 },
             )
 
+    async def renew_lease(self, job: dict[str, Any]) -> bool:
+        async with self.engine.begin() as conn:
+            await set_local(conn, "app.job_dispatch", "on")
+            row = await fetch_one(
+                conn,
+                "UPDATE job SET lease_until = :lease, updated_at = now() "
+                "WHERE id = :id AND leased_by = :by AND state = 'running' RETURNING id",
+                {"lease": utcnow() + self.lease, "id": job["id"], "by": self.worker_id},
+            )
+        return row is not None
+
+    async def _run_with_renewal(self, job: dict[str, Any], work: Awaitable[None]) -> bool:
+        """Run a long job while renewing its lease; abort the work if the lease is lost. Returns False on loss."""
+        task = asyncio.ensure_future(work)
+        interval = max(self.lease.total_seconds() / 3, 0.05)
+        while True:
+            done, _ = await asyncio.wait({task}, timeout=interval)
+            if done:
+                task.result()
+                return True
+            try:
+                renewed = await self.renew_lease(job)
+            except Exception:
+                log.exception("lease renewal failed for job %s", job["id"])
+                renewed = False
+            if not renewed:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
+                log.warning("job %s lease lost; work abandoned to the new holder", job["id"])
+                return False
+
     async def process(self, job: dict[str, Any]) -> None:
         handler = HANDLERS.get(job["kind"])
         engine_handler = ENGINE_HANDLERS.get(job["kind"])
+        job["leased_by"] = self.worker_id
         try:
             if engine_handler is not None:
-                await engine_handler(self.engine, self.settings, job)
+                if not await self._run_with_renewal(job, engine_handler(self.engine, self.settings, job)):
+                    return
             elif handler is None:
                 raise LookupError(f"unknown job kind {job['kind']}")
             else:
@@ -209,6 +261,43 @@ class Worker:
             except Exception:
                 log.exception("could not record worker stop")
             log.info("worker %s stopped", self.worker_id)
+
+
+class InProcessWorker:
+    """The same Worker loop running as a task inside the web process (RUN_WORKER_IN_PROCESS=true). Jobs stay in
+    PostgreSQL, so a host that stops the process loses no work: leases expire and the next start resumes them."""
+
+    def __init__(self, worker: Worker, engine: AsyncEngine, task: asyncio.Task[None]):
+        self.worker = worker
+        self.engine = engine
+        self.task = task
+
+    async def stop(self, grace_seconds: float = 20.0) -> None:
+        self.worker.stopping.set()
+        try:
+            await asyncio.wait_for(asyncio.shield(self.task), timeout=grace_seconds)
+        except TimeoutError:
+            log.warning("in-process worker did not stop within %ss; cancelling", grace_seconds)
+            self.task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self.task
+        except Exception:
+            log.exception("in-process worker ended with an error")
+        finally:
+            await self.engine.dispose()
+
+
+def _log_task_end(task: asyncio.Task[None]) -> None:
+    if not task.cancelled() and task.exception() is not None:
+        log.error("in-process worker crashed", exc_info=task.exception())
+
+
+async def start_in_process(settings: Settings) -> InProcessWorker:
+    engine = create_engine(settings.database_url, pool_size=2)
+    worker = Worker(engine, settings)
+    task = asyncio.create_task(worker.run(), name=f"worker-{worker.worker_id}")
+    task.add_done_callback(_log_task_end)
+    return InProcessWorker(worker, engine, task)
 
 
 async def amain() -> None:

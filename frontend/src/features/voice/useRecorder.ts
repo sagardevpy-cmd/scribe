@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { classifyCaptureError, MAX_RECORDING_MS, pickMimeType, type CaptureErrorKind } from "./mime";
+import { classifyCaptureError, HARD_CAP_BYTES, HARD_CAP_MS, pickMimeType, type CaptureErrorKind } from "./mime";
 
 export interface Recording {
   blob: Blob;
   mimeType: string;
   durationMs: number;
-  capped: boolean;
+  /** True only when the hard safety cap (90 s / ~2 MB) stopped the recording. */
+  hitHardCap: boolean;
 }
 
 export type RecorderState =
@@ -29,6 +30,7 @@ export function useRecorder() {
   const timerRef = useRef<number | null>(null);
   const discardRef = useRef(false);
   const cappedRef = useRef(false);
+  const bytesRef = useRef(0);
   const stopAfterStartRef = useRef(false);
   const mountedRef = useRef(true);
 
@@ -67,6 +69,7 @@ export function useRecorder() {
     }
     discardRef.current = false;
     cappedRef.current = false;
+    bytesRef.current = 0;
     stopAfterStartRef.current = false;
     chunksRef.current = [];
     setElapsed(0);
@@ -94,10 +97,17 @@ export function useRecorder() {
     }
     recorderRef.current = rec;
     rec.ondataavailable = (e) => {
-      if (e.data.size > 0) chunksRef.current.push(e.data);
+      if (e.data.size > 0) {
+        chunksRef.current.push(e.data);
+        bytesRef.current += e.data.size;
+        if (bytesRef.current >= HARD_CAP_BYTES && rec.state === "recording") {
+          cappedRef.current = true;
+          rec.stop();
+        }
+      }
     };
     rec.onstop = () => {
-      const durationMs = Math.min(Date.now() - startedAtRef.current, MAX_RECORDING_MS + 500);
+      const durationMs = Date.now() - startedAtRef.current;
       const type = rec.mimeType || mimeType || "audio/webm";
       const blob = new Blob(chunksRef.current, { type });
       recorderRef.current = null;
@@ -108,7 +118,7 @@ export function useRecorder() {
         return;
       }
       setElapsed(durationMs);
-      setState({ status: "done", recording: { blob, mimeType: type, durationMs, capped: cappedRef.current } });
+      setState({ status: "done", recording: { blob, mimeType: type, durationMs, hitHardCap: cappedRef.current } });
     };
     rec.onerror = () => {
       discardRef.current = true;
@@ -131,7 +141,7 @@ export function useRecorder() {
     timerRef.current = window.setInterval(() => {
       const ms = Date.now() - startedAtRef.current;
       setElapsed(ms);
-      if (ms >= MAX_RECORDING_MS && rec.state === "recording") {
+      if (ms >= HARD_CAP_MS && rec.state === "recording") {
         cappedRef.current = true;
         rec.stop();
       }

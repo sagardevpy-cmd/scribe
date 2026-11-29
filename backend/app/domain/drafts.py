@@ -70,6 +70,13 @@ def draft_out(row: dict[str, Any], receipt: dict[str, Any] | None = None) -> dic
     }
 
 
+async def _merge_guard(conn: AsyncConnection, kind: str, payload: dict[str, Any]) -> None:
+    """New entries must use the canonical party, never one merged away (slice 4 party merge)."""
+    from app.dayclose.merge import reject_merged_parties
+
+    await reject_merged_parties(conn, kind, payload)
+
+
 def _status_for(preview: dict[str, Any]) -> str:
     return "blocked" if preview.get("missing_fields") else "awaiting_confirmation"
 
@@ -93,6 +100,7 @@ async def create_draft(
     handler = HANDLERS[kind]
     payload = handler.normalize(raw)
     async with workspace_transaction(engine, actor, workspace_id, capability=DRAFT_CAPABILITY[kind]) as (conn, ctx):
+        await _merge_guard(conn, handler.kind, payload)
         ev = await handler.evaluate(conn, ctx, payload)
         preview_hash = canonical_hash(kind, payload, ev.preview)
         draft_id = uuid.uuid4()
@@ -248,6 +256,7 @@ async def patch_draft(
         if draft["kind"] == "lot_arrival":
             merged["lot_id"] = draft["payload"]["lot_id"]
         payload = handler.normalize(merged)
+        await _merge_guard(conn, handler.kind, payload)
         ev = await handler.evaluate(conn, ctx, payload)
         return await _new_revision(conn, ctx, draft, payload, ev)
 
@@ -353,6 +362,7 @@ async def _confirm(
         # 5. lock affected aggregates in stable order (lots, then parties)
         await handler.lock(conn, ctx, payload)
         # 6. recompute under locks and compare
+        await _merge_guard(conn, handler.kind, payload)
         ev = await handler.evaluate(conn, ctx, payload)
         if canonical_hash(draft["kind"], payload, ev.preview) != draft["preview_hash"]:
             refreshed = await _new_revision(conn, ctx, draft, payload, ev)
@@ -379,7 +389,7 @@ async def _apply(
     ws = ctx.workspace_id
     today = today_kolkata()
     day = await open_business_day(conn, ws, today)
-    if day["status"] != "open":
+    if day["status"] != "open" and handler.ECONOMIC:
         raise conflict("day_closed", "This business day is closed. Ask the owner to reopen or amend.")
     event_id = uuid.uuid4()
     await execute(

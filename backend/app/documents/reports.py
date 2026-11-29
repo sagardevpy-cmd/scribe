@@ -193,12 +193,35 @@ async def commission_report(conn: AsyncConnection, start: date, end: date) -> di
             "farmer_fee_paise": _p(r["ff"]),
             "buyer_fee_paise": _p(r["bf"]),
         }
+    adj = await fetch_all(
+        conn,
+        f"""
+        SELECT e.effective_date, c.side, sum(c.amount_paise) AS amt
+        FROM commission_adjustment c JOIN business_event e ON e.id = c.business_event_id
+        WHERE e.effective_date BETWEEN :s AND :e{_not_reversed("c")}
+        GROUP BY e.effective_date, c.side
+        """,
+        {"s": start, "e": end},
+    )
+    for r in adj:
+        day = days.setdefault(
+            r["effective_date"].isoformat(),
+            {"date": r["effective_date"].isoformat(), "full_settlement": None, "fee_only": None},
+        )
+        a = day.setdefault("adjustments", {"farmer_paise": "0", "buyer_paise": "0"})
+        a[f"{r['side']}_paise"] = _p(int(a[f"{r['side']}_paise"]) + int(r["amt"]))
+    for day in days.values():
+        day.setdefault("adjustments", {"farmer_paise": "0", "buyer_paise": "0"})
+        ff = sum(int(day[m]["farmer_fee_paise"]) for m in ("full_settlement", "fee_only") if day[m])
+        bf = sum(int(day[m]["buyer_fee_paise"]) for m in ("full_settlement", "fee_only") if day[m])
+        day["farmer_commission_paise"] = _p(ff + int(day["adjustments"]["farmer_paise"]))
+        day["buyer_commission_paise"] = _p(bf + int(day["adjustments"]["buyer_paise"]))
     return {
         "report": "commission",
         "from": start.isoformat(),
         "to": end.isoformat(),
         "posted_commission_income_paise": _p(await _commission_posted(conn, start, end)),
-        "days": list(days.values()),
+        "days": sorted(days.values(), key=lambda d: d["date"]),
     }
 
 
@@ -508,6 +531,9 @@ async def build_export(conn: AsyncConnection, export: str, start: date, end: dat
                     out.append(
                         [day["date"], mode, b["sales"], b["gross_paise"], b["farmer_fee_paise"], b["buyer_fee_paise"]]
                     )
+            adj = day["adjustments"]
+            if adj["farmer_paise"] != "0" or adj["buyer_paise"] != "0":
+                out.append([day["date"], "commission_adjustment", "", "", adj["farmer_paise"], adj["buyer_paise"]])
         out.append(["", "posted_commission_income", "", "", rep["posted_commission_income_paise"], ""])
         return cols, out
     if export == "cash-position":

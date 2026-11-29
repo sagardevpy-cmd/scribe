@@ -13,16 +13,25 @@ SARVAM_MODEL = "saaras:v4"
 
 
 class SarvamSpeechToText:
-    def __init__(self, api_key: str, *, model: str = SARVAM_MODEL, timeout: float = 30.0, url: str = SARVAM_URL):
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        model: str = SARVAM_MODEL,
+        timeout: float = 30.0,
+        url: str = SARVAM_URL,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ):
         self._key = api_key
         self.model = model
         self.timeout = timeout
         self.url = url
+        self._transport = transport
 
     async def transcribe(self, wav: bytes, *, language_hint: str = "unknown") -> Transcript:
         started = time.monotonic()
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
+            async with httpx.AsyncClient(timeout=self.timeout, transport=self._transport) as client:
                 resp = await client.post(
                     self.url,
                     headers={"api-subscription-key": self._key},
@@ -39,12 +48,22 @@ class SarvamSpeechToText:
             raise ProviderError(
                 "sarvam", f"Speech service busy ({resp.status_code}).", retryable=True, status=resp.status_code
             )
+        if resp.status_code in (401, 402, 403):
+            raise ProviderError(
+                "sarvam",
+                f"Speech provider credentials/credits problem ({resp.status_code}); ask the administrator to check "
+                "the Sarvam API key and account balance. The recording is kept.",
+                retryable=False,
+                status=resp.status_code,
+                code="provider_unavailable",
+            )
         if resp.status_code != 200:
             raise ProviderError(
                 "sarvam",
-                f"Speech service rejected the audio ({resp.status_code}).",
+                f"Speech service rejected the audio ({resp.status_code}). Please record again or type the entry.",
                 retryable=False,
                 status=resp.status_code,
+                code="audio_rejected",
             )
         body = resp.json()
         text = body.get("transcript")

@@ -16,7 +16,9 @@ from app.domain.accounting import (
     live,
     lock_lots,
     lock_parties,
+    lot_commission_posted,
 )
+from app.domain.conversions import current_conversion
 from app.domain.draft_kinds import CommitInfo, DraftKind, Evaluation, _preview, _unknown, rupees
 from app.domain.ledger import Line, post_journal
 from app.domain.lots import lot_stock
@@ -72,6 +74,16 @@ async def load_sale(conn: AsyncConnection, sale_id: UUID) -> dict[str, Any] | No
         "unit": r["unit"],
         "rate_rupees": rate_str(r["rate_rupees"]),
         "price_unit": r["price_unit"],
+        "conversion": (
+            {
+                "id": str(r["conversion_id"]),
+                "factor": dec_str(Decimal(r["conversion_factor"])),
+                "version": r["conversion_version"],
+                "priced_quantity": dec_str(Decimal(r["priced_quantity"])),
+            }
+            if r["conversion_id"]
+            else None
+        ),
         "gross_paise": str(r["gross_paise"]),
         "farmer_fee_paise": str(r["farmer_fee_paise"]),
         "buyer_fee_paise": str(r["buyer_fee_paise"]),
@@ -234,10 +246,16 @@ class SaleDraft(DraftKind):
         assert farmer is not None and buyer is not None
         unit = lot["unit"]
         price_unit = payload["price_unit"] or unit
+        conversion = None
         if price_unit != unit:
-            raise validation(
-                {"price_unit": f"This lot is counted in {unit}; the rate must be per {unit}. No conversion is made."}
-            )
+            conversion = await current_conversion(conn, unit, price_unit)
+            if conversion is None:
+                raise validation(
+                    {
+                        "price_unit": f"This lot is counted in {unit} and no {unit} to {price_unit} conversion is "
+                        f"recorded, so the rate must be per {unit}. No conversion is guessed."
+                    }
+                )
         try:
             quantity = parse_quantity(payload["quantity"], unit)
         except ValueProblem as exc:
@@ -250,7 +268,9 @@ class SaleDraft(DraftKind):
                 {"available_quantity": dec_str(available), "requested_quantity": dec_str(quantity)},
             )
         rate = Decimal(payload["rate_rupees"])
-        gross = line_amount_paise(quantity, rate)
+        factor = Decimal(conversion["factor"]) if conversion else None
+        priced_quantity = quantity * factor if factor is not None else quantity
+        gross = line_amount_paise(priced_quantity, rate)
 
         deal_mode = payload["deal_mode"] or (
             "fee_only" if ws["configuration"] == "independent_broker" else "full_settlement"
@@ -276,8 +296,9 @@ class SaleDraft(DraftKind):
         prev_gross = int(prior["gross"])
         # Delta against fees actually posted on the live sales, so the lot total always tracks the cumulative
         # policy (also after an amendment reversed an earlier sale). Never negative: a shortfall waits for later.
-        farmer_fee = max(0, cumulative_fee_paise(prev_gross + gross, farmer_pct) - int(prior["ff"]))
-        buyer_fee = max(0, cumulative_fee_paise(prev_gross + gross, buyer_pct) - int(prior["bf"]))
+        posted = await lot_commission_posted(conn, lot["id"])
+        farmer_fee = max(0, cumulative_fee_paise(prev_gross + gross, farmer_pct) - posted["farmer"])
+        buyer_fee = max(0, cumulative_fee_paise(prev_gross + gross, buyer_pct) - posted["buyer"])
         buyer_charges = await buyer_charge_deltas(conn, lot["id"], Decimal(prior["sold"]) + quantity, prior)
 
         fid, fref = UUID(farmer["id"]), farmer["short_ref"]
@@ -377,6 +398,19 @@ class SaleDraft(DraftKind):
             unit=unit,
             rate_rupees=rate_str(rate),
             price_unit=price_unit,
+            priced_quantity=dec_str(priced_quantity),
+            conversion=(
+                {
+                    "id": str(conversion["id"]),
+                    "from_unit": conversion["from_unit"],
+                    "to_unit": conversion["to_unit"],
+                    "factor": dec_str(Decimal(conversion["factor"])),
+                    "version": conversion["version"],
+                    "provenance": conversion["provenance"],
+                }
+                if conversion
+                else None
+            ),
             payment_mode=mode,
             gross_paise=str(gross),
             farmer_fee_paise=str(farmer_fee),
@@ -393,8 +427,8 @@ class SaleDraft(DraftKind):
                 "rounding": "cumulative_lot_commission_round_half_up_to_whole_inr",
                 "lot_gross_before_paise": str(prev_gross),
                 "lot_gross_after_paise": str(prev_gross + gross),
-                "lot_farmer_fee_after_paise": str(int(prior["ff"]) + farmer_fee),
-                "lot_buyer_fee_after_paise": str(int(prior["bf"]) + buyer_fee),
+                "lot_farmer_fee_after_paise": str(posted["farmer"] + farmer_fee),
+                "lot_buyer_fee_after_paise": str(posted["buyer"] + buyer_fee),
             },
             stock_before=dec_str(available),
             stock_after=dec_str(available - quantity),
@@ -422,6 +456,8 @@ class SaleDraft(DraftKind):
                 "deal_mode": deal_mode,
                 "received": received,
                 "price_unit": price_unit,
+                "conversion": conversion,
+                "priced_quantity": priced_quantity,
             },
         )
 
@@ -439,9 +475,9 @@ class SaleDraft(DraftKind):
                               price_unit, gross_paise, farmer_fee_paise, buyer_fee_paise, cumulative_gross_paise,
                               buyer_labour_paise, buyer_transport_paise,
                               payment_mode, amount_received_paise, source_message_id, business_event_id,
-                              effective_date)
+                              effective_date, conversion_id, conversion_factor, conversion_version, priced_quantity)
             VALUES (:ws, :id, :lot, :farmer, :buyer, :deal, :q, :unit, :rate, :pu, :gross, :ff, :bf, :cum, :bl, :bt,
-                    :mode, :recv, :src, :ev, :d)
+                    :mode, :recv, :src, :ev, :d, :cid, :cf, :cv, :pq)
             """,
             {
                 "ws": ws,
@@ -454,6 +490,10 @@ class SaleDraft(DraftKind):
                 "unit": lot["unit"],
                 "rate": p["rate"],
                 "pu": p["price_unit"],
+                "cid": p["conversion"]["id"] if p["conversion"] else None,
+                "cf": p["conversion"]["factor"] if p["conversion"] else None,
+                "cv": p["conversion"]["version"] if p["conversion"] else None,
+                "pq": p["priced_quantity"] if p["conversion"] else None,
                 "gross": p["gross"],
                 "ff": p["farmer_fee"],
                 "bf": p["buyer_fee"],
@@ -555,9 +595,12 @@ class SaleDraft(DraftKind):
         )
         sale = await load_sale(conn, sale_id)
         assert sale is not None
+        _, remaining = await lot_stock(conn, lot["id"])
+        sale["lot_remaining_quantity"] = dec_str(remaining)
         summary = (
             f"Sale saved: {sale['quantity']} {sale['unit']} {lot['crop']} ({lot['short_ref']}) to "
-            f"{buyer['display_name']} ({buyer['short_ref']}) = {rupees(p['gross'])}."
+            f"{buyer['display_name']} ({buyer['short_ref']}) = {rupees(p['gross'])}. "
+            f"{sale['lot_remaining_quantity']} {sale['unit']} left on {lot['short_ref']}."
         )
         return summary, {"sale": sale}
 

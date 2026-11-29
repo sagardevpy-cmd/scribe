@@ -161,6 +161,8 @@ class Collection(DraftKind):
                     seen.add(did)
                     norm.append({"debt_id": did, "amount_paise": amt})
                 out["allocations"] = norm
+                if out["amount_paise"] and sum(int(a["amount_paise"]) for a in norm) > int(out["amount_paise"]):
+                    errors["allocations"] = "Allocations add up to more than the amount received."
         if errors:
             raise validation(errors)
         return out
@@ -173,28 +175,27 @@ class Collection(DraftKind):
         pid, pref = UUID(party["id"]), party["short_ref"]
         amount = int(payload["amount_paise"])
         debts = [d for d in await open_debts(conn, pid) if d.outstanding_paise > 0]
+        problems: dict[str, str] = {}
         if payload["allocations"] is None:
             plan, excess = fifo_allocate(debts, amount)
             alloc_mode = "oldest_first"
         else:
+            # Fit against current balances is state-dependent: report it as a blocked preview (so a confirm that
+            # no longer fits returns preview_changed with this refreshed draft) rather than rejecting the input.
             by_id = {d.debt_id: d for d in debts}
             plan = []
-            errors: dict[str, str] = {}
             for i, a in enumerate(payload["allocations"]):
                 d = by_id.get(a["debt_id"])
                 amt = int(a["amount_paise"])
                 if d is None:
-                    errors[f"allocations.{i}.debt_id"] = "This debt is not open for this party."
+                    problems["allocations"] = f"Allocation {i + 1}: this debt is no longer open for this party."
                 elif amt > d.outstanding_paise:
-                    errors[f"allocations.{i}.amount_paise"] = f"Only {rupees(d.outstanding_paise)} is outstanding."
+                    problems["allocations"] = (
+                        f"Allocation {i + 1}: only {rupees(d.outstanding_paise)} is outstanding on {d.label}."
+                    )
                 else:
                     plan.append((d, amt))
-            allocated = sum(a for _, a in plan)
-            if allocated > amount:
-                errors["allocations"] = "Allocations add up to more than the amount received."
-            if errors:
-                raise validation(errors)
-            excess = amount - allocated
+            excess = amount - sum(a for _, a in plan)
             alloc_mode = "explicit"
         by_account: dict[str, int] = {}
         for d, a in plan:
@@ -202,22 +203,25 @@ class Collection(DraftKind):
         credit_before = await account_balance(conn, "party_credit", pid)
         if payload["mode"] == "party_credit":
             if amount > credit_before:
-                raise validation({"amount_paise": f"Only {rupees(max(0, credit_before))} of credit is available."})
-            if excess:
-                raise validation({"amount_paise": "Existing credit can only be applied to open dues."})
+                problems["amount_paise"] = f"Only {rupees(max(0, credit_before))} of credit is available."
+            elif excess:
+                problems["amount_paise"] = (
+                    f"Existing credit can only be applied to open dues; {rupees(excess)} has no open due to go to."
+                )
             lines = [Line("party_credit", debit_paise=amount, party_id=pid, party_ref=pref)]
         else:
             lines = [Line(payload["mode"], debit_paise=amount)]
         for account in ("buyer_receivable", "fee_receivable"):
             if by_account.get(account):
                 lines.append(Line(account, credit_paise=by_account[account], party_id=pid, party_ref=pref))
-        warnings = []
+        warnings = list(problems.values())
         if payload["mode"] == "party_credit":
             effects = [f"{rupees(amount)} of {party['display_name']}'s existing credit applied; no new money received."]
         else:
             effects = [f"{rupees(amount)} received from {party['display_name']} ({pref}) by {payload['mode']}."]
         if excess:
             lines.append(Line("party_credit", credit_paise=excess, party_id=pid, party_ref=pref))
+        if excess and payload["mode"] != "party_credit":
             warnings.append(
                 f"{rupees(excess)} is more than the selected dues. It is kept as {party['display_name']}'s credit "
                 "for later use; it is not income and is not refunded automatically."
@@ -232,6 +236,7 @@ class Collection(DraftKind):
             effects=effects,
             journal_lines=[ln.wire() for ln in lines],
             warnings=warnings,
+            missing_fields=sorted(problems),
             party=party,
             amount_paise=str(amount),
             mode=payload["mode"],
@@ -684,8 +689,19 @@ class Settlement(DraftKind):
             """,
             {"lots": list({s["lot_id"] for s in sales})},
         )
+        adjustments = await fetch_all(
+            conn,
+            f"""
+            SELECT c.id, c.amount_paise FROM commission_adjustment c
+            WHERE c.lot_id = ANY(:lots) AND c.side = 'farmer' AND {live("c")}
+              AND NOT EXISTS (SELECT 1 FROM settlement_item i JOIN settlement st ON st.id = i.settlement_id
+                              WHERE i.commission_adjustment_id = c.id AND {live("st")})
+            ORDER BY c.created_at, c.id
+            """,
+            {"lots": list({s["lot_id"] for s in sales})},
+        )
         gross = sum(int(s["gross_paise"]) for s in sales)
-        fee = sum(int(s["farmer_fee_paise"]) for s in sales)
+        fee = sum(int(s["farmer_fee_paise"]) for s in sales) + sum(int(a["amount_paise"]) for a in adjustments)
         labour = sum(int(c["amount_paise"]) for c in charges if c["category"] == "labour")
         transport = sum(int(c["amount_paise"]) for c in charges if c["category"] == "transport")
         proceeds = gross - fee - labour - transport
@@ -787,6 +803,7 @@ class Settlement(DraftKind):
                 "farmer": farmer,
                 "sales": sales,
                 "charges": charges,
+                "adjustments": adjustments,
                 "recoveries": recoveries,
                 "totals": (gross, fee, labour, transport, proceeds, recovery, net),
             },
@@ -840,6 +857,13 @@ class Settlement(DraftKind):
                 "INSERT INTO settlement_item (workspace_id, id, settlement_id, item_type, lot_charge_id) "
                 "VALUES (:ws, :id, :sid, 'lot_charge', :x)",
                 {"ws": ws, "id": uuid.uuid4(), "sid": sid, "x": c["id"]},
+            )
+        for a in p["adjustments"]:
+            await execute(
+                conn,
+                "INSERT INTO settlement_item (workspace_id, id, settlement_id, item_type, commission_adjustment_id) "
+                "VALUES (:ws, :id, :sid, 'commission_adjustment', :x)",
+                {"ws": ws, "id": uuid.uuid4(), "sid": sid, "x": a["id"]},
             )
         for aid, amt in p["recoveries"]:
             await execute(

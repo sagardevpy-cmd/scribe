@@ -12,7 +12,7 @@ import { enqueueRecording, QueueUnavailableError } from "../offline/queue";
 import { JobCard } from "./JobTimeline";
 import { SampleNotes } from "./SampleNotes";
 import { ConversationTimeline } from "./ConversationTimeline";
-import { CAPTURE_ERROR_MESSAGES, formatElapsed, MAX_RECORDING_MS } from "./mime";
+import { CAPTURE_ERROR_MESSAGES, classifyDuration, formatElapsed, HARD_CAP_MS, PROCESSABLE_MS } from "./mime";
 import { useRecorder, type Recording } from "./useRecorder";
 
 export const GOLDEN_SENTENCE = "Ramesh ka tamatar, barah crate, teen sau chalees, Salim bhai, udhaar";
@@ -36,10 +36,12 @@ function intakeErrorMessage(error: unknown): { title: string; body: string } {
   if (error instanceof ApiError) {
     if (error.code === "audio_too_large" || error.code === "audio_too_long")
       return { title: "The note is longer than 30 seconds", body: "It was kept but not processed. Please record a shorter note." };
-    if (error.code === "unsupported_media" || error.code === "media_unreadable")
+    if (error.code === "unsupported_audio" || error.code === "media_unreadable")
       return { title: "This audio format is not supported", body: "Record again in this browser, or type the sale below." };
     if (error.code === "network_error")
       return { title: "Not sent yet", body: "Could not reach TradeScribe. Your recording is still here; press Send again. It will not be sent twice." };
+    if (error.code === "idempotency_conflict")
+      return { title: "Already sent with different content", body: "Discard this recording and record again." };
     return { title: "Not sent", body: error.message };
   }
   return { title: "Not sent", body: "Something went wrong. Try again." };
@@ -151,7 +153,9 @@ export function AssistantPage() {
   const st = recorder.state;
   const isRecording = st.status === "recording";
   const isRequesting = st.status === "requesting";
-  const remaining = Math.max(0, MAX_RECORDING_MS - recorder.elapsed);
+  const remaining = Math.max(0, PROCESSABLE_MS - recorder.elapsed);
+  const overWhileRecording = isRecording && recorder.elapsed > PROCESSABLE_MS;
+  const tooLong = recording ? classifyDuration(recording.durationMs) === "too_long" : false;
 
   const onHoldStart = (e: PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0 || isRecording || recording) return;
@@ -230,9 +234,14 @@ export function AssistantPage() {
                 <span className="sr-only">of 30 seconds</span>
               </span>
             </p>
-            {isRecording ? (
+            {isRecording && !overWhileRecording ? (
               <p className="text-sm text-stone-700" role="status">
                 Recording… {Math.ceil(remaining / 1000)} seconds left
+              </p>
+            ) : null}
+            {overWhileRecording ? (
+              <p className="rounded-lg bg-amber-100 px-3 py-2 text-sm font-semibold text-amber-950" role="status" data-testid="over-limit-live">
+                Over 30 seconds — this note will be kept but not processed. Stop and record a shorter one.
               </p>
             ) : null}
             <button
@@ -258,10 +267,13 @@ export function AssistantPage() {
           </div>
         ) : (
           <div className="mt-4 flex flex-col gap-3" data-testid="recording-ready">
-            {recording.capped ? (
-              <Alert tone="warning" title="Stopped at the 30-second limit">
-                If you had more to say, record again with a shorter note or split it into two notes.
-              </Alert>
+            {tooLong ? (
+              <div data-testid="too-long-warning">
+                <Alert tone="warning" title="This note is longer than 30 seconds">
+                  It will be kept but not processed — please record a shorter note. Nothing in it is cut off.
+                  {recording.hitHardCap ? ` Recording stopped at the ${HARD_CAP_MS / 1000}-second safety limit.` : ""}
+                </Alert>
+              </div>
             ) : null}
             <p className="font-semibold">Recorded {formatElapsed(recording.durationMs)} — not sent yet</p>
             {audioUrl ? <audio controls src={audioUrl} className="w-full" aria-label="Play back your recording" /> : null}
@@ -278,13 +290,14 @@ export function AssistantPage() {
             {keepError ? <Alert tone="error" title="The recording was NOT kept">{keepError}</Alert> : null}
             <Button
               block
+              variant={tooLong ? "secondary" : "primary"}
               className="min-h-14 text-lg"
               loading={upload.isPending}
               loadingText="Sending…"
               onClick={() => upload.mutate({ rec: recording, requestId: requestIdFor(recording) })}
               data-testid="send-recording"
             >
-              {upload.isError ? "Send again" : "Send note"}
+              {upload.isError ? "Send again" : tooLong ? "Send to keep it (will not be processed)" : "Send note"}
             </Button>
             <Button
               variant="secondary"

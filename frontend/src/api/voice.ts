@@ -34,12 +34,23 @@ export interface CandidateBrief {
   available_quantity?: string | null;
 }
 
+export interface DraftCandidate {
+  ref: UUID;
+  kind: string;
+  status: string;
+  summary?: string | null;
+  payload?: Record<string, unknown>;
+}
+
 export interface Clarification {
   question: string;
   missing_fields?: string[];
-  candidates?: Record<string, CandidateBrief[]>;
+  /** Party/lot candidates keyed by field; "draft" and "duplicate_of" carry different shapes. */
+  candidates?: Record<string, unknown[]>;
   reason?: string | null;
   draft_id?: UUID | null;
+  /** Fixed reply texts the server understands, e.g. ["haan, ek aur", "nahin"]. */
+  choices?: string[];
 }
 
 export interface JobStatus {
@@ -57,6 +68,8 @@ export interface JobStatus {
   clarification?: Clarification | null;
   error?: { code: string; message: string } | null;
   draft_ids?: UUID[];
+  /** Server-generated assistant text (never raw model output). */
+  reply?: string | null;
   received_at?: Timestamp;
   updated_at?: Timestamp;
 }

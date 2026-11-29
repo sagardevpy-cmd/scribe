@@ -42,6 +42,7 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 
 def _reset_schema() -> None:
     with psycopg.connect(SUPER_URL, autocommit=True) as conn:
+        conn.execute("DROP SCHEMA IF EXISTS adk CASCADE")
         conn.execute("DROP SCHEMA IF EXISTS public CASCADE")
         conn.execute("CREATE SCHEMA public AUTHORIZATION scribe_owner")
         conn.execute("REVOKE ALL ON SCHEMA public FROM PUBLIC")

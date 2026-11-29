@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { isApiError } from "../../api/client";
+import { isFieldError } from "../../api/client";
 import { api, queryKeys } from "../../api/endpoints";
 import type { AdvanceContext, Charges, CreateLotRequest, Party } from "../../api/types";
 import { FarmerPicker } from "../../components/records/FarmerPicker";
@@ -10,6 +10,7 @@ import { isWholeUnit, UNIT_LABELS, UNITS, validateQuantity, type Unit } from "..
 import { rupeesToPaise } from "../../lib/money";
 import { useParty } from "../../state/queries";
 import { useWorkspace } from "../../state/workspace";
+import { MergedPartyNotice } from "../../features/sales/MergedPartyNotice";
 
 const CROPS = ["Tomato", "Onion", "Potato", "Cauliflower", "Cabbage", "Brinjal", "Okra", "Green chilli", "Capsicum", "Peas", "Carrot", "Cucumber"];
 
@@ -75,7 +76,7 @@ function LotForm({ charges, initialFarmer }: { charges: Charges; initialFarmer: 
       await navigate(ws.path(`drafts/${draft.id}`));
     },
     onError: (error) => {
-      if (isApiError(error, "validation_failed")) {
+      if (isFieldError(error)) {
         const mapped: Errors = {};
         for (const [k, v] of Object.entries(error.fields)) {
           const key = SERVER_FIELD_MAP[k];
@@ -229,7 +230,8 @@ function LotForm({ charges, initialFarmer }: { charges: Charges; initialFarmer: 
           />
         ) : null}
 
-        {create.error && !isApiError(create.error, "validation_failed") ? <Alert tone="error">{create.error.message}</Alert> : null}
+        {create.error && !isFieldError(create.error) ? <Alert tone="error">{create.error.message}</Alert> : null}
+        <MergedPartyNotice error={create.error} />
         <Button type="submit" block loading={create.isPending} loadingText="Preparing preview…">
           Preview
         </Button>

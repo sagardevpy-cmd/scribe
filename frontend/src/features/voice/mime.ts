@@ -1,6 +1,16 @@
 export const MIME_CANDIDATES = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4", "audio/webm", "audio/ogg"] as const;
 
-export const MAX_RECORDING_MS = 30_000;
+/** Notes longer than this are kept by the server but not processed (D16); the client never trims them. */
+export const PROCESSABLE_MS = 30_000;
+/** Hard safety cap so a forgotten recording cannot grow without bound; matches the server's 2 MB upload limit. */
+export const HARD_CAP_MS = 90_000;
+export const HARD_CAP_BYTES = 2 * 1024 * 1024 - 16 * 1024;
+
+export type DurationClass = "ok" | "too_long";
+
+export function classifyDuration(ms: number): DurationClass {
+  return ms > PROCESSABLE_MS ? "too_long" : "ok";
+}
 
 export function pickMimeType(isTypeSupported: ((type: string) => boolean) | undefined): string | null {
   if (!isTypeSupported) return null;

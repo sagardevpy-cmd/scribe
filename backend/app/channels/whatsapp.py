@@ -59,6 +59,40 @@ class StatusEvent:
     raw: dict[str, Any]
 
 
+def parse_message(m: Any, pnid: str) -> InboundMessage | None:
+    """One WhatsApp message object -> InboundMessage. Also used to rebuild a stored inbound row for routing."""
+    if not isinstance(m, dict) or not m.get("id") or not m.get("from"):
+        return None
+    mtype = str(m.get("type") or "unknown")
+    msg = InboundMessage(
+        provider_message_id=str(m["id"])[:200],
+        wa_id=str(m["from"])[:32],
+        phone_number_id=pnid,
+        message_type=mtype,
+        provider_timestamp=_ts(m.get("timestamp")),
+        context_id=(m.get("context") or {}).get("id"),
+        raw=m,
+    )
+    if mtype == "text":
+        msg.text = str((m.get("text") or {}).get("body") or "")[:4096]
+    elif mtype in ("audio", "voice"):
+        media = m.get("audio") or m.get("voice") or {}
+        msg.message_type = "audio"
+        msg.media_id = media.get("id")
+        msg.mime_type = media.get("mime_type")
+    elif mtype == "interactive":
+        inter = m.get("interactive") or {}
+        reply = inter.get("button_reply") or inter.get("list_reply") or {}
+        msg.button_id = str(reply.get("id") or "")[:256]
+        msg.button_title = reply.get("title")
+    elif mtype == "button":
+        btn = m.get("button") or {}
+        msg.button_id = str(btn.get("payload") or "")[:256]
+        msg.button_title = btn.get("text")
+        msg.message_type = "interactive"
+    return msg
+
+
 def parse_webhook(
     body: Any, *, expected_phone_number_id: str, expected_waba_id: str = ""
 ) -> tuple[list[InboundMessage], list[StatusEvent]]:
@@ -84,36 +118,9 @@ def parse_webhook(
             if pnid != expected_phone_number_id:
                 raise WebhookRejected("unexpected phone number id")
             for m in value.get("messages") or []:
-                if not isinstance(m, dict) or not m.get("id") or not m.get("from"):
-                    continue
-                mtype = str(m.get("type") or "unknown")
-                msg = InboundMessage(
-                    provider_message_id=str(m["id"])[:200],
-                    wa_id=str(m["from"])[:32],
-                    phone_number_id=pnid,
-                    message_type=mtype,
-                    provider_timestamp=_ts(m.get("timestamp")),
-                    context_id=(m.get("context") or {}).get("id"),
-                    raw=m,
-                )
-                if mtype == "text":
-                    msg.text = str((m.get("text") or {}).get("body") or "")[:4096]
-                elif mtype in ("audio", "voice"):
-                    media = m.get("audio") or m.get("voice") or {}
-                    msg.message_type = "audio"
-                    msg.media_id = media.get("id")
-                    msg.mime_type = media.get("mime_type")
-                elif mtype == "interactive":
-                    inter = m.get("interactive") or {}
-                    reply = inter.get("button_reply") or inter.get("list_reply") or {}
-                    msg.button_id = str(reply.get("id") or "")[:256]
-                    msg.button_title = reply.get("title")
-                elif mtype == "button":
-                    btn = m.get("button") or {}
-                    msg.button_id = str(btn.get("payload") or "")[:256]
-                    msg.button_title = btn.get("text")
-                    msg.message_type = "interactive"
-                messages.append(msg)
+                msg = parse_message(m, pnid)
+                if msg is not None:
+                    messages.append(msg)
             for s in value.get("statuses") or []:
                 if not isinstance(s, dict) or not s.get("id") or not s.get("status"):
                     continue

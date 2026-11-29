@@ -13,6 +13,22 @@ export const KNOWN_ERROR_CODES = [
   "provider_unavailable",
   "otp_invalid",
   "csrf_failed",
+  "party_merged",
+  "already_merged",
+  "merge_cycle",
+  "already_amended",
+  "already_reversed",
+  "amendment_exceeds_balance",
+  "reversal_blocked",
+  "already_carried",
+  "nothing_to_carry",
+  "day_already_closed",
+  "document_not_rendered",
+  "too_long",
+  "idempotency_conflict",
+  "not_configured",
+  "audio_too_large",
+  "unsupported_audio",
 ] as const;
 
 export type ApiErrorCode = (typeof KNOWN_ERROR_CODES)[number] | "network_error" | "http_error" | (string & {});
@@ -41,6 +57,21 @@ function extractFields(details: Record<string, unknown>): Record<string, string>
       if (typeof value === "string") out[key] = value;
       else if (Array.isArray(value)) out[key] = value.filter((v) => typeof v === "string").join(" ");
     }
+  }
+  return out;
+}
+
+/** Errors that carry per-field messages in details.fields (party_merged also names the kept party). */
+export function isFieldError(error: unknown): error is ApiError {
+  return isApiError(error, "validation_failed") || isApiError(error, "party_merged");
+}
+
+export function canonicalPartyIds(error: unknown): Record<string, string> {
+  if (!isApiError(error, "party_merged")) return {};
+  const raw = error.details["canonical_party_ids"];
+  const out: Record<string, string> = {};
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (typeof v === "string") out[k] = v;
   }
   return out;
 }

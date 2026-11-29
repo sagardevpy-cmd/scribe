@@ -8,6 +8,7 @@ from app.context import workspace_transaction
 from app.deps import ActorDep, EngineDep, WorkspaceDep, as_uuid
 from app.domain import drafts
 from app.domain.accounting import party_ledger
+from app.domain.conversions import list_conversions, record_conversion
 from app.domain.lots import load_lot
 from app.domain.parties import load_party
 from app.domain.sales import load_sale
@@ -86,3 +87,17 @@ async def get_ledger(party_id: str, engine: EngineDep, actor: ActorDep, workspac
         if party is None:
             raise not_found("Party")
         return {"party": party, **(await party_ledger(conn, pid))}
+
+
+@router.post("/unit-conversions", status_code=201)
+async def create_unit_conversion(
+    engine: EngineDep, actor: ActorDep, workspace_id: WorkspaceDep, body: dict[str, Any] = Body(...)
+) -> dict:
+    async with workspace_transaction(engine, actor, workspace_id, capability="manage_settings") as (conn, ctx):
+        return await record_conversion(conn, ctx, body)
+
+
+@router.get("/unit-conversions")
+async def get_unit_conversions(engine: EngineDep, actor: ActorDep, workspace_id: WorkspaceDep) -> dict:
+    async with workspace_transaction(engine, actor, workspace_id) as (conn, _):
+        return {"items": await list_conversions(conn)}

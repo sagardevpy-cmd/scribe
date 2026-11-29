@@ -10,4 +10,6 @@ TABLE_GRANTS: dict[str, tuple[str, ...]] = {
     "advance_recovery": _IMMUTABLE,
     "stock_return": _IMMUTABLE,
     "money_reversal": _IMMUTABLE,
+    "commission_adjustment": _IMMUTABLE,
+    "unit_conversion": _IMMUTABLE,
 }

@@ -30,6 +30,9 @@ def _day_out(row: dict[str, Any] | None, d: date, snapshot: dict[str, Any] | Non
         out["snapshot"] = snapshot["snapshot"]
         out["exceptions"] = snapshot["exceptions"]
         out["closed_by"] = str(snapshot["closed_by"])
+        out["closed_by_name"] = snapshot.get("closed_by_name")
+    else:
+        out["closed_by_name"] = None
     return out
 
 
@@ -43,6 +46,11 @@ async def _day(engine: Any, actor: Any, workspace_id: Any, d: date) -> dict[str,
                 "SELECT snapshot, exceptions, closed_by FROM day_close_snapshot WHERE business_day_id = :id",
                 {"id": row["id"]},
             )
+        if snap is not None:
+            from app.identity import public_users
+
+            user = (await public_users(conn, [snap["closed_by"]])).get(snap["closed_by"]) or {}
+            snap = {**snap, "closed_by_name": user.get("display_name") or user.get("phone_masked")}
         return _day_out(row, d, snap)
 
 

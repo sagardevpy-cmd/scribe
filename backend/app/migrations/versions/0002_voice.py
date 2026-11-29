@@ -24,6 +24,8 @@ CREATE TABLE conversation (
     actor_user_id uuid NOT NULL REFERENCES app_user (id),
     created_at timestamptz NOT NULL DEFAULT now(),
     last_event_at timestamptz NOT NULL DEFAULT now(),
+    turn_lease_holder uuid,
+    turn_lease_until timestamptz,
     UNIQUE (workspace_id, id),
     UNIQUE (workspace_id, actor_user_id)
 );
@@ -186,7 +188,10 @@ def _adk_schema(bind) -> None:  # type: ignore[no-untyped-def]
     from google.adk.sessions.migration import _schema_check_utils
     from google.adk.sessions.schemas.v1 import Base
 
-    bind.exec_driver_sql("CREATE SCHEMA IF NOT EXISTS adk")
+    # This revision creates the ADK store; any adk schema present before it is a leftover (e.g. a reset public
+    # schema in tests) and must not carry stale sessions or policies into the new database state.
+    bind.exec_driver_sql("DROP SCHEMA IF EXISTS adk CASCADE")
+    bind.exec_driver_sql("CREATE SCHEMA adk")
     bind.exec_driver_sql("SET LOCAL search_path TO adk")
     Base.metadata.create_all(bind=bind)
     bind.exec_driver_sql(

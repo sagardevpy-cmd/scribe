@@ -10,11 +10,14 @@ if TYPE_CHECKING:
 
 
 class ProviderError(Exception):
-    def __init__(self, provider: str, message: str, *, retryable: bool, status: int | None = None):
+    def __init__(
+        self, provider: str, message: str, *, retryable: bool, status: int | None = None, code: str | None = None
+    ):
         super().__init__(message)
         self.provider = provider
         self.retryable = retryable
         self.status = status
+        self.code = code or ("provider_unavailable" if retryable else "provider_rejected")
 
 
 @dataclass(frozen=True)

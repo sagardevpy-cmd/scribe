@@ -15,6 +15,7 @@ import { Alert, Button, ChoiceGroup, ErrorSummary, Loading, PageTitle, TextField
 import { rupeesToPaise } from "../../lib/money";
 import { useParty } from "../../state/queries";
 import { useWorkspace } from "../../state/workspace";
+import { MergedPartyNotice } from "../sales/MergedPartyNotice";
 import { PartyPicker } from "../sales/pickers";
 import { errorList, useDraftForm, type FieldErrors } from "../sales/useDraftForm";
 
@@ -132,6 +133,7 @@ function PartyMoneyForm({ kind, initialParty }: { kind: PartyKind; initialParty:
       <PageTitle sub={copy.sub}>{copy.title}</PageTitle>
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
         <ErrorSummary errors={errorList(form.errors, IDS)} focusRef={form.summaryRef} />
+        <MergedPartyNotice error={form.lastError} />
         {form.formError ? (
           <Alert tone="error" title="Could not make the preview" focusRef={form.summaryRef}>
             {form.formError}
@@ -183,6 +185,7 @@ export function CostPaymentNew() {
       <PageTitle sub="Records paying labour or transport that is already owed. It is not a new expense.">Pay labour or transport</PageTitle>
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
         <ErrorSummary errors={errorList(form.errors, IDS)} focusRef={form.summaryRef} />
+        <MergedPartyNotice error={form.lastError} />
         {form.formError ? (
           <Alert tone="error" title="Could not make the preview" focusRef={form.summaryRef}>
             {form.formError}

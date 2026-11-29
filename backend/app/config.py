@@ -17,18 +17,27 @@ AppEnv = Literal["development", "test", "production"]
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=None, extra="ignore", case_sensitive=False)
+    model_config = SettingsConfigDict(env_file=None, extra="ignore", case_sensitive=False, env_ignore_empty=True)
 
     app_env: AppEnv = "development"
-    app_base_url: str = "http://localhost:8000"
+    # Render injects RENDER_EXTERNAL_URL (https://<service>.onrender.com); an explicit APP_BASE_URL wins.
+    app_base_url: str = Field(
+        default="http://localhost:8000", validation_alias=AliasChoices("app_base_url", "render_external_url")
+    )
     app_secret: SecretStr = SecretStr(DEFAULT_APP_SECRET)
     database_url: str = DEFAULT_DATABASE_URL
     database_migration_url: str = DEFAULT_MIGRATION_URL
     app_db_role: str = "scribe_app"
     db_pool_size: int = 5
     artifact_root: Path = Path("/data/artifacts")
+    # local = private volume (Compose); postgres = bytea rows in artifact_blob for hosts without a durable disk (D35).
+    artifact_backend: Literal["local", "postgres"] = "local"
+    # Run the durable job loop inside the web process (single-service hosts such as Render free, D35).
+    run_worker_in_process: bool = False
     frontend_dist: Path = Path("/app/frontend_dist")
     trust_proxy_headers: bool = False
+    # Trusted proxies appending to X-Forwarded-For; the client IP is the entry this many hops from the right.
+    trusted_proxy_hops: int = Field(default=1, ge=1, le=5)
     log_level: str = "INFO"
 
     sms_otp_provider: Literal["", "log", "twilio", "test"] = ""
@@ -56,7 +65,9 @@ class Settings(BaseSettings):
     whatsapp_phone_number_id: str = ""
     whatsapp_app_secret: SecretStr = SecretStr("")
     whatsapp_verify_token: SecretStr = SecretStr("")
-    whatsapp_waba_id: str = ""
+    whatsapp_waba_id: str = Field(
+        default="", validation_alias=AliasChoices("whatsapp_business_account_id", "whatsapp_waba_id")
+    )
     whatsapp_display_number: str = ""
     # Graph API v26.0 released 2026-07-29 (developers.facebook.com/docs/graph-api/changelog/version26.0).
     whatsapp_graph_version: str = "v26.0"
@@ -66,6 +77,8 @@ class Settings(BaseSettings):
     # Approved utility template with one body text parameter, used outside the 24-hour service window.
     whatsapp_template_name: str = ""
     whatsapp_template_language: str = "en"
+    # Approved template with a DOCUMENT header and one body text parameter, for documents outside the window.
+    whatsapp_document_template_name: str = ""
 
     worker_heartbeat_seconds: float = Field(default=10.0, gt=0)
     worker_poll_seconds: float = Field(default=1.0, gt=0)

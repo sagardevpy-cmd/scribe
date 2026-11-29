@@ -263,7 +263,6 @@ async def process_delivery(engine: AsyncEngine, delivery_id: UUID, settings: Set
             )
             log.warning("whatsapp delivery %s rejected: %s", delivery_id, exc)
             return
-        new_ids: list[UUID] = []
         for m in messages:
             row = await fetch_one(
                 conn,
@@ -285,7 +284,15 @@ async def process_delivery(engine: AsyncEngine, delivery_id: UUID, settings: Set
                 },
             )
             if row is not None:
-                new_ids.append(row["id"])
+                # One durable routing job per message, committed with the row: a routing failure is retried,
+                # never lost when the delivery is marked processed.
+                await set_local(conn, "app.job_dispatch", "on")
+                await execute(
+                    conn,
+                    "INSERT INTO job (id, workspace_id, kind, payload, idempotency_key) VALUES "
+                    "(:id, NULL, 'whatsapp_route', CAST(:p AS jsonb), :k) ON CONFLICT (idempotency_key) DO NOTHING",
+                    {"id": uuid.uuid4(), "p": jsonb({"inbound_id": str(row["id"])}), "k": f"wa_route:{row['id']}"},
+                )
                 await execute(
                     conn,
                     """
@@ -301,9 +308,6 @@ async def process_delivery(engine: AsyncEngine, delivery_id: UUID, settings: Set
             "UPDATE whatsapp_webhook_delivery SET state = 'processed', processed_at = now() WHERE id = :id",
             {"id": delivery_id},
         )
-    by_id = {m.provider_message_id: m for m in messages}
-    for inbound_id in new_ids:
-        await route_inbound(engine, settings, inbound_id, by_id)
 
 
 STATUS_RANK = {"sent": 1, "delivered": 2, "read": 3, "failed": 4}
@@ -429,15 +433,18 @@ def _actor(user_id: UUID, wa_id: str) -> Actor:
     )
 
 
-async def route_inbound(
-    engine: AsyncEngine, settings: Settings, inbound_id: UUID, parsed: dict[str, wa.InboundMessage]
-) -> None:
+async def route_inbound(engine: AsyncEngine, settings: Settings, inbound_id: UUID) -> None:
+    """Route one stored inbound message. Idempotent: only rows still 'received' are routed, and every downstream
+    effect (link consume, intake, confirm) is keyed by the provider message id, so a retried job acts once."""
     async with engine.begin() as conn:
         await ingress_scope(conn)
         row = await fetch_one(conn, "SELECT * FROM whatsapp_inbound WHERE id = :id FOR UPDATE", {"id": inbound_id})
         if row is None or row["state"] != "received":
             return
-        msg = parsed[row["provider_message_id"]]
+        msg = wa.parse_message(row["payload"], row["phone_number_id"])
+        if msg is None:
+            await _set_inbound(conn, inbound_id, "ignored", error="unparseable stored message")
+            return
         if msg.message_type == "text" and msg.text and (m := LINK_RE.match(msg.text)):
             reply = await _consume_link(conn, msg, m.group(1))
             await _set_inbound(conn, inbound_id, "routed", result={"link": reply})
@@ -599,7 +606,7 @@ async def _ingest(
     engine: AsyncEngine, settings: Settings, inbound_id: UUID, msg: wa.InboundMessage, user_id: UUID, ws: UUID
 ) -> None:
     """Hand text/audio to the shared intake pipeline (slice 2). Never forks interpretation or posting."""
-    from app.artifacts import LocalArtifactStore
+    from app.artifacts import build_artifact_store
     from app.channels.media import MediaError, download_media
     from app.voice.ingest import SourceEnvelope, ingest_source
 
@@ -637,9 +644,7 @@ async def _ingest(
         provider_timestamp=msg.provider_timestamp,
     )
     try:
-        result = await ingest_source(
-            engine, LocalArtifactStore(settings.artifact_root), _actor(user_id, msg.wa_id), ws, env
-        )
+        result = await ingest_source(engine, build_artifact_store(settings), _actor(user_id, msg.wa_id), ws, env)
         state, error = "routed", None
     except AppError as exc:
         result, state, error = {"error": exc.code}, "failed", exc.message
@@ -693,6 +698,18 @@ async def followup(engine: AsyncEngine, payload: dict[str, Any]) -> str:
         raise FollowupPending(status["stage"])
     pmid = payload["provider_message_id"]
     if status["stage"] == "drafted" and status.get("draft_ids"):
+        # Server-generated, honest summary ("not saved yet"); never raw model text.
+        if status.get("reply"):
+            async with engine.begin() as conn:
+                await ingress_scope(conn)
+                await enqueue_outbound(
+                    conn,
+                    logical_key=f"reply:{pmid}:drafted",
+                    to_wa_id=payload["wa_id"],
+                    message_type="text",
+                    body={"text": str(status["reply"])[:4000]},
+                    workspace_id=ws,
+                )
         for draft_id in status["draft_ids"]:
             try:
                 draft = await get_draft(engine, actor, UUID(draft_id), ws)
@@ -702,7 +719,7 @@ async def followup(engine: AsyncEngine, payload: dict[str, Any]) -> str:
         return "drafted"
     if status["stage"] == "clarification":
         clar = status.get("clarification") or {}
-        text = clar.get("question") if isinstance(clar, dict) else None
+        text = status.get("reply") or (clar.get("question") if isinstance(clar, dict) else None)
         text = text or "Please tell me the missing details."
     else:
         err = status.get("error") or {}

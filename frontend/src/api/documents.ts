@@ -1,5 +1,5 @@
 import { ApiError, apiRequest, parseErrorBody } from "./client";
-import type { Language, Timestamp, UUID } from "./types";
+import type { Draft, Language, Timestamp, UUID } from "./types";
 
 export type StatementKind = "lot_patti" | "farmer_daily_patti" | "buyer_statement";
 
@@ -47,10 +47,18 @@ export const documentsApi = {
     apiRequest<DocumentMeta>("/api/statements", { method: "POST", body, workspaceId }),
   documents: (workspaceId: string, params: { type?: string; subject_id?: string } = {}) =>
     apiRequest<{ items: DocumentMeta[] }>(`/api/documents${qs(params)}`, { workspaceId }),
+  createDeliveryDraft: (workspaceId: string, documentId: string, body: DeliveryDraftRequest) =>
+    apiRequest<Draft>(`/api/documents/${enc(documentId)}/delivery-drafts`, { method: "POST", body, workspaceId }),
   document: (workspaceId: string, id: string) => apiRequest<DocumentMeta>(`/api/documents/${enc(id)}`, { workspaceId }),
   report: (workspaceId: string, report: ReportName, params: { date?: string; from?: string } = {}) =>
     apiRequest<ReportResult>(`/api/reports/${enc(report)}${qs(params)}`, { workspaceId }),
 };
+
+export interface DeliveryDraftRequest {
+  destination_phone: string;
+  channel?: "whatsapp";
+  language?: Language;
+}
 
 export const documentKeys = {
   list: (ws: string) => ["workspace", ws, "documents"] as const,

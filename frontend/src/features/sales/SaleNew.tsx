@@ -7,6 +7,8 @@ import { compareDecimal, formatQuantity, isUnit, UNIT_LABELS, UNITS, validateQua
 import { rupeesToPaise } from "../../lib/money";
 import { useLot } from "../../state/queries";
 import { useWorkspace } from "../../state/workspace";
+import { MergedPartyNotice } from "./MergedPartyNotice";
+import { latestConversions, useUnitConversions } from "./conversions";
 import { LotPicker, PartyPicker } from "./pickers";
 import { errorList, useDraftForm, type FieldErrors } from "./useDraftForm";
 
@@ -41,6 +43,15 @@ function SaleForm({ initialLot }: { initialLot: Lot | null }) {
   const form = useDraftForm<CreateSaleRequest>(moneyApi.createSaleDraft);
 
   const unit: Unit | null = lot && isUnit(lot.unit) ? lot.unit : null;
+  const conversions = useUnitConversions();
+  const fromLot = lot ? latestConversions(conversions.data?.items ?? []).filter((c) => c.from_unit === lot.unit) : [];
+  const priceUnitOptions = lot
+    ? [
+        { value: lot.unit, label: isUnit(lot.unit) ? UNIT_LABELS[lot.unit].one : lot.unit },
+        ...fromLot.map((c) => ({ value: c.to_unit, label: `${c.to_unit} (1 ${lot.unit} = ${c.factor} ${c.to_unit}, v${c.version})` })),
+      ]
+    : UNITS.map((u) => ({ value: u, label: UNIT_LABELS[u].one }));
+  const chosenConversion = lot && priceUnit && priceUnit !== lot.unit ? fromLot.find((c) => c.to_unit === priceUnit) : undefined;
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -59,6 +70,8 @@ function SaleForm({ initialLot }: { initialLot: Lot | null }) {
     if (!r.ok) errs["rate_rupees"] = r.error;
     const pu = priceUnit || lot?.unit || "";
     if (!pu) errs["price_unit"] = "Choose what the rate is for.";
+    else if (lot && pu !== lot.unit && !fromLot.some((c) => c.to_unit === pu))
+      errs["price_unit"] = `No ${lot.unit} to ${pu} conversion is recorded. The owner can add one in Settings.`;
     if (!mode) errs["payment_mode"] = "Choose cash, UPI, bank or credit.";
     let receivedPaise: string | undefined;
     if (mode && mode !== "credit" && received.trim()) {
@@ -86,6 +99,7 @@ function SaleForm({ initialLot }: { initialLot: Lot | null }) {
       <PageTitle sub="You will see a preview with totals before anything is saved.">New sale</PageTitle>
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
         <ErrorSummary errors={errorList(form.errors, IDS)} focusRef={form.summaryRef} />
+        <MergedPartyNotice error={form.lastError} />
         {form.formError ? (
           <Alert tone="error" title="Could not make the preview" focusRef={form.summaryRef}>
             {form.formError}
@@ -134,10 +148,16 @@ function SaleForm({ initialLot }: { initialLot: Lot | null }) {
           label="Rate is per"
           value={priceUnit}
           onChange={(e) => setPriceUnit(e.target.value)}
-          options={UNITS.map((u) => ({ value: u, label: UNIT_LABELS[u].one }))}
+          options={priceUnitOptions}
           placeholder="Choose"
           error={form.errors["price_unit"]}
-          hint={lot && priceUnit && priceUnit !== lot.unit ? "Different from the lot's unit. The server needs a confirmed conversion; nothing is guessed." : undefined}
+          hint={
+            chosenConversion
+              ? `Uses the recorded conversion: 1 ${chosenConversion.from_unit} = ${chosenConversion.factor} ${chosenConversion.to_unit} (version ${chosenConversion.version}).`
+              : lot && fromLot.length === 0
+                ? `Priced per ${lot.unit}. To price in another unit, the owner records a conversion in Settings.`
+                : undefined
+          }
         />
         <ChoiceGroup<PaymentMode>
           id={IDS["payment_mode"]}

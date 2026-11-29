@@ -149,15 +149,27 @@ export interface CreatePartyRequest {
   aliases?: string[];
 }
 
+export interface PartyBalanceSet {
+  buyer_receivable_paise: Paise;
+  farmer_payable_paise: Paise;
+  farmer_advance_paise: Paise;
+  party_credit_paise: Paise;
+}
+
+export interface MergedSourceBalances {
+  party_id: UUID;
+  short_ref: string;
+  balances: PartyBalanceSet;
+}
+
 export interface PartyBalances {
   party_id: UUID;
-  balances: {
-    buyer_receivable_paise: Paise;
-    farmer_payable_paise: Paise;
-    farmer_advance_paise: Paise;
-    party_credit_paise: Paise;
-  };
+  balances: PartyBalanceSet;
   opening_status: "known" | "unknown";
+  /** Parties merged into this one; each keeps its own history. Present on servers with party merge. */
+  merged_sources?: MergedSourceBalances[];
+  /** Own balances plus every merged source's. */
+  aggregated_balances?: PartyBalanceSet;
 }
 
 export type OpeningBalanceKind = "buyer_receivable" | "farmer_advance" | "farmer_payable";

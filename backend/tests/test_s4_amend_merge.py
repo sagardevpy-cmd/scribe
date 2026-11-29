@@ -151,7 +151,7 @@ async def test_arrival_quantity_correction_keeps_lot_identity(owner: ApiClient) 
     assert lot_now["id"] == lot["id"] and lot_now["available_quantity"] == "35"
     assert lot_now["received_quantity"] == "35"
     kinds = sorted(k for (k,) in superuser_sql("SELECT kind FROM business_event"))
-    assert kinds == ["amendment", "amendment_replacement", "lot_intake", "party_create"]
+    assert kinds == ["amendment", "lot_arrival", "lot_intake", "party_create"]
     moves = sorted((m, str(q)) for m, q in superuser_sql("SELECT movement_type, quantity FROM quantity_movement"))
     assert moves == [("amend_out", "40.000"), ("received", "35.000"), ("received", "40.000")]
     # Labour per crate re-computed on the corrected quantity; reversal mirrors the original 200.00.
@@ -186,7 +186,7 @@ async def test_sale_correction_moves_debt_between_buyers(owner: ApiClient) -> No
     assert (await balances(owner, b2["id"]))["buyer_receivable_paise"] == "396000"
     assert (await owner.get(f"/api/lots/{lot['id']}")).json()["available_quantity"] == "28"
     assert superuser_sql("SELECT count(*) FROM sale")[0][0] == 2
-    assert superuser_sql("SELECT count(*) FROM business_event WHERE kind = 'sale'")[0][0] == 1
+    assert superuser_sql("SELECT count(*) FROM business_event WHERE kind = 'sale' AND draft_id IS NOT NULL")[0][0] == 1
 
 
 async def test_prior_period_sale_correction_keeps_effective_date_and_is_atomic(owner: ApiClient) -> None:
@@ -210,7 +210,12 @@ async def test_prior_period_sale_correction_keeps_effective_date_and_is_atomic(o
         "/api/amendments/drafts", {"target_id": sale["id"], "replacement": {"quantity": "999"}, "reason": "wrong qty"}
     )
     assert r.status_code in (409, 422), r.text
-    assert superuser_sql("SELECT count(*) FROM business_event WHERE kind LIKE 'amendment%%'")[0][0] == 0
+    assert (
+        superuser_sql(
+            "SELECT count(*) FROM business_event WHERE kind = 'amendment' OR idempotency_key LIKE 'amend-repl:%%'"
+        )[0][0]
+        == 0
+    )
     r = await owner.post(
         "/api/amendments/drafts", {"target_id": sale["id"], "replacement": {"quantity": "8"}, "reason": "wrong qty"}
     )
@@ -219,7 +224,7 @@ async def test_prior_period_sale_correction_keeps_effective_date_and_is_atomic(o
     assert (await owner.confirm(r.json())).status_code == 200
     rows = superuser_sql(
         "SELECT s.effective_date, e.posting_date FROM sale s JOIN business_event e "
-        "ON e.id = s.business_event_id WHERE e.kind = 'amendment_replacement'"
+        "ON e.id = s.business_event_id WHERE e.idempotency_key LIKE 'amend-repl:%%'"
     )
     assert rows == [(yday, today_kolkata())]
     assert (await owner.get(f"/api/lots/{lot['id']}")).json()["available_quantity"] == "32"
@@ -299,3 +304,141 @@ async def test_merge_blocked_by_pending_draft(owner: ApiClient) -> None:
         await owner.post("/api/parties/merge-drafts", {"source_party_id": a["id"], "target_party_id": b["id"]})
     ).json()
     assert draft["status"] == "blocked" and draft["preview"]["impact"]["open_drafts"] == 1
+
+
+async def test_amendment_preview_changed_by_competing_sale(owner: ApiClient) -> None:
+    farmer = await owner.create_party("Ramesh", ["farmer"], locality="Baldi")
+    b1 = await owner.create_party("Gupta", ["buyer"], locality="Azadpur")
+    b2 = await owner.create_party("Verma", ["buyer"], locality="Okhla")
+    lot = await owner.create_lot(farmer["id"])
+    r = await owner.post(
+        "/api/sales/drafts",
+        {"lot_id": lot["id"], "buyer_id": b1["id"], "quantity": "10", "rate_rupees": "100", "payment_mode": "credit"},
+    )
+    sale = (await owner.confirm(r.json())).json()["receipt"]
+    amend = (
+        await owner.post(
+            "/api/amendments/drafts",
+            {"target_id": sale["id"], "replacement": {"rate_rupees": "90"}, "reason": "rate typo"},
+        )
+    ).json()
+    r = await owner.post(
+        "/api/sales/drafts",
+        {"lot_id": lot["id"], "buyer_id": b2["id"], "quantity": "5", "rate_rupees": "100", "payment_mode": "credit"},
+    )
+    assert (await owner.confirm(r.json())).status_code == 200
+    r = await owner.confirm(amend)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "preview_changed"
+    assert superuser_sql("SELECT count(*) FROM business_event WHERE kind = 'amendment'")[0][0] == 0
+    assert (await balances(owner, b1["id"]))["buyer_receivable_paise"] == "100000"
+    refreshed = r.json()["error"]["details"]["draft"]
+    assert refreshed["revision"] == 2
+    assert (await owner.confirm(refreshed)).status_code == 200
+    assert (await balances(owner, b1["id"]))["buyer_receivable_paise"] == "90000"
+    assert (await owner.get(f"/api/lots/{lot['id']}")).json()["available_quantity"] == "25"
+
+
+async def test_replacement_can_itself_be_corrected(owner: ApiClient) -> None:
+    farmer = await owner.create_party("Ramesh", ["farmer"], locality="Baldi")
+    b1 = await owner.create_party("Gupta", ["buyer"], locality="Azadpur")
+    lot = await owner.create_lot(farmer["id"])
+    r = await owner.post(
+        "/api/sales/drafts",
+        {"lot_id": lot["id"], "buyer_id": b1["id"], "quantity": "10", "rate_rupees": "100", "payment_mode": "credit"},
+    )
+    sale = (await owner.confirm(r.json())).json()["receipt"]
+    d = (
+        await owner.post(
+            "/api/amendments/drafts",
+            {"target_id": sale["id"], "replacement": {"rate_rupees": "90"}, "reason": "rate typo"},
+        )
+    ).json()
+    out = (await owner.confirm(d)).json()["receipt"]["result"]["amendment"]
+    repl_event = out["replacement_event_id"]
+    d2 = await owner.post(
+        "/api/amendments/drafts", {"target_id": repl_event, "replacement": {"quantity": "8"}, "reason": "count was 8"}
+    )
+    assert d2.status_code == 201, d2.text
+    assert d2.json()["preview"]["original"]["fields"]["rate_rupees"] == "90"
+    assert (await owner.confirm(d2.json())).status_code == 200
+    assert (await balances(owner, b1["id"]))["buyer_receivable_paise"] == "72000"
+    assert (await owner.get(f"/api/lots/{lot['id']}")).json()["available_quantity"] == "32"
+
+
+async def test_merged_party_refused_hidden_and_aggregated(owner: ApiClient) -> None:
+    a = await owner.create_party("Ramesh", ["buyer"], locality="Baldi")
+    b = await owner.create_party("Ramesh K", ["buyer"], locality="Baldi")
+    await opening(owner, a["id"], "buyer_receivable", "1000")
+    await opening(owner, b["id"], "buyer_receivable", "500")
+    d = (await owner.post("/api/parties/merge-drafts", {"source_party_id": a["id"], "target_party_id": b["id"]})).json()
+    assert any("no balance is transferred" in e for e in d["preview"]["effects"])
+    assert (await owner.confirm(d)).status_code == 200
+    r = await owner.post(
+        "/api/opening-balances/drafts",
+        {
+            "party_id": a["id"],
+            "kind": "buyer_receivable",
+            "amount_paise": "1",
+            "effective_date": "2026-01-01",
+            "source_note": "x",
+        },
+    )
+    assert r.status_code == 422 and r.json()["error"]["code"] == "party_merged"
+    assert r.json()["error"]["details"]["canonical_party_ids"]["party_id"] == b["id"]
+    ids = [p["id"] for p in (await owner.get("/api/parties")).json()["items"]]
+    assert a["id"] not in ids and b["id"] in ids
+    ids = [p["id"] for p in (await owner.get("/api/parties", params={"include_merged": "true"})).json()["items"]]
+    assert a["id"] in ids
+    bal = (await owner.get(f"/api/parties/{b['id']}/balances")).json()
+    assert bal["balances"]["buyer_receivable_paise"] == "500"
+    assert bal["aggregated_balances"]["buyer_receivable_paise"] == "1500"
+    assert bal["merged_sources"][0]["party_id"] == a["id"]
+    assert (await balances(owner, a["id"]))["buyer_receivable_paise"] == "1000"
+
+
+async def test_non_economic_kind_may_confirm_after_close(owner: ApiClient, app: Any, monkeypatch: Any) -> None:
+    """drafts._apply exempts kinds flagged ECONOMIC=False (document delivery) from the closed-day rejection."""
+    from uuid import UUID
+
+    from app.documents.delivery import DocumentDelivery
+    from app.domain import drafts as drafts_mod
+    from app.domain.draft_kinds import HANDLERS, DraftKind, Evaluation, _preview
+    from app.identity import Actor
+
+    assert DocumentDelivery.ECONOMIC is False
+
+    class FakeDelivery(DraftKind):
+        kind = "document_delivery"
+        ECONOMIC = False
+
+        def normalize(self, raw: dict[str, Any]) -> dict[str, Any]:
+            return {"note": "x"}
+
+        async def lock(self, conn: Any, ctx: Any, payload: dict[str, Any]) -> None:
+            return None
+
+        async def evaluate(self, conn: Any, ctx: Any, payload: dict[str, Any]) -> Evaluation:
+            return Evaluation(_preview("deliver"))
+
+        async def commit(self, conn: Any, ctx: Any, payload: dict[str, Any], ev: Any, info: Any) -> tuple:
+            return "queued", {}
+
+    monkeypatch.setitem(HANDLERS, "document_delivery", FakeDelivery())
+    me = (await owner.get("/api/auth/me", ws=False)).json()
+    actor = Actor(
+        user_id=UUID(me["user"]["id"]),
+        session_id=UUID(int=0),
+        is_sample=False,
+        phone=None,
+        display_name=None,
+        preferred_language=None,
+    )
+    delivery = await drafts_mod.create_draft(app.state.engine, actor, UUID(owner.ws), "document_delivery", {})
+    economic = await owner.create_party("Pending", ["farmer"], locality="X")  # posted before close
+    assert economic["id"]
+    assert (await owner.confirm(await close_draft(owner))).status_code == 200
+    r = await owner.confirm(delivery)
+    assert r.status_code == 200, r.text
+    late = await owner.post("/api/parties/drafts", {"display_name": "Late", "roles": ["farmer"], "locality": "Y"})
+    r = await owner.confirm(late.json())
+    assert r.status_code == 409 and r.json()["error"]["code"] == "day_closed"

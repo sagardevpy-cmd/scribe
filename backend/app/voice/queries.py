@@ -16,6 +16,15 @@ from app.identity import Actor
 EVENT_PAGE = 100
 
 
+def _reply(src: dict[str, Any]) -> str | None:
+    """Server-generated assistant text only (never raw model output)."""
+    if src["stage"] == "drafted":
+        return (src["interpretation"] or {}).get("assistant_text")
+    if src["clarification"]:
+        return src["clarification"].get("question")
+    return None
+
+
 def _status(src: dict[str, Any], job: dict[str, Any] | None, transcript: dict[str, Any] | None) -> dict[str, Any]:
     error = None
     if src["error_code"]:
@@ -42,6 +51,7 @@ def _status(src: dict[str, Any], job: dict[str, Any] | None, transcript: dict[st
             else None
         ),
         "clarification": src["clarification"],
+        "reply": _reply(src),
         "error": error,
         "draft_ids": [str(d) for d in src["draft_ids"] or []],
         "received_at": iso_z(src["received_at"]),

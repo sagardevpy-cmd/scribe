@@ -17,7 +17,8 @@ from app.db import execute, fetch_all, fetch_one, jsonb, scalar
 from app.domain.capabilities import DRAFT_CAPABILITY
 from app.domain.draft_kinds import HANDLERS, CommitInfo, DraftKind, Evaluation, _preview, _unknown, _uuid
 from app.domain.parties import load_party, party_balances
-from app.errors import conflict, validation
+from app.domain.values import iso_z
+from app.errors import AppError, conflict, validation
 
 
 async def canonical_party_id(conn: AsyncConnection, party_id: UUID) -> UUID:
@@ -37,6 +38,77 @@ async def canonical_party_id(conn: AsyncConnection, party_id: UUID) -> UUID:
     return row["id"] if row else party_id
 
 
+PARTY_FIELDS = ("party_id", "farmer_id", "buyer_id")
+EXEMPT_KINDS = frozenset({"party_merge", "amendment", "party_create"})
+
+
+async def merged_away_ids(conn: AsyncConnection) -> set[str]:
+    return {str(r["source_party_id"]) for r in await fetch_all(conn, "SELECT source_party_id FROM party_merge")}
+
+
+async def reject_merged_parties(conn: AsyncConnection, kind: str, payload: dict[str, Any]) -> None:
+    if kind in EXEMPT_KINDS:
+        return
+    errors: dict[str, str] = {}
+    canonical: dict[str, str] = {}
+    for field in PARTY_FIELDS:
+        value = payload.get(field)
+        if not value:
+            continue
+        try:
+            pid = UUID(str(value))
+        except ValueError:
+            continue
+        if await fetch_one(conn, "SELECT 1 AS x FROM party_merge WHERE source_party_id = :p", {"p": pid}):
+            target = await canonical_party_id(conn, pid)
+            ref = await scalar(conn, "SELECT short_ref FROM party WHERE id = :id", {"id": target})
+            errors[field] = f"This party was merged into {ref}; use {ref} instead."
+            canonical[field] = str(target)
+    if errors:
+        raise AppError(
+            422,
+            "party_merged",
+            "A selected party was merged into another; use the kept party.",
+            {"fields": errors, "canonical_party_ids": canonical},
+        )
+
+
+async def merged_sources(conn: AsyncConnection, party_id: UUID) -> list[UUID]:
+    rows = await fetch_all(
+        conn,
+        """
+        WITH RECURSIVE src(id, depth) AS (
+            SELECT source_party_id, 1 FROM party_merge WHERE target_party_id = :pid
+            UNION ALL
+            SELECT m.source_party_id, s.depth + 1 FROM party_merge m JOIN src s ON m.target_party_id = s.id
+            WHERE s.depth < 50
+        )
+        SELECT id FROM src ORDER BY id
+        """,
+        {"pid": party_id},
+    )
+    return [r["id"] for r in rows]
+
+
+async def with_merged_balances(conn: AsyncConnection, party_id: UUID, own: dict[str, Any]) -> dict[str, Any]:
+    """Aggregated view for a kept party: its own balances plus each merged-away party's, listed separately.
+
+    Nothing is transferred: each source keeps its own journal history under its original id.
+    """
+    sources = await merged_sources(conn, party_id)
+    if not sources:
+        return {**own, "merged_sources": [], "aggregated_balances": own["balances"]}
+    total = {k: int(v) for k, v in own["balances"].items()}
+    listed = []
+    for sid in sources:
+        bal = await party_balances(conn, sid)
+        ref = await scalar(conn, "SELECT short_ref FROM party WHERE id = :id", {"id": sid})
+        listed.append({"party_id": str(sid), "short_ref": ref, "balances": bal["balances"]})
+        for k, v in bal["balances"].items():
+            total[k] = total.get(k, 0) + int(v)
+    return {**own, "merged_sources": listed, "aggregated_balances": {k: str(v) for k, v in total.items()}}
+
+
 async def list_merges(conn: AsyncConnection) -> list[dict[str, Any]]:
     rows = await fetch_all(conn, "SELECT * FROM party_merge ORDER BY mapping_version")
     return [
@@ -46,7 +118,7 @@ async def list_merges(conn: AsyncConnection) -> list[dict[str, Any]]:
             "target_party_id": str(r["target_party_id"]),
             "mapping_version": r["mapping_version"],
             "impact": r["impact"],
-            "created_at": r["created_at"].isoformat(),
+            "created_at": iso_z(r["created_at"]),
         }
         for r in rows
     ]
@@ -139,9 +211,11 @@ class PartyMerge(DraftKind):
             f"Merge {source['display_name']} ({source['short_ref']}) into {target['display_name']} "
             f"({target['short_ref']})",
             effects=[
-                f"{source['short_ref']} will resolve to {target['short_ref']} from mapping version {version}.",
-                "Historical records keep their original party ids, documents and aliases; nothing is rewritten.",
-                "No money or stock moves.",
+                f"New entries must use {target['short_ref']}; {source['short_ref']} is refused in new drafts and "
+                "hidden from party search (it can still be shown with include_merged).",
+                f"{target['short_ref']}'s balance view adds {source['short_ref']}'s balances, listed separately.",
+                f"{source['short_ref']}'s past entries, journals and documents stay recorded under "
+                f"{source['short_ref']}; no balance is transferred and no money or stock moves.",
             ],
             warnings=warnings,
             missing_fields=missing,

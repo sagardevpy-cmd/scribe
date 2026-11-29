@@ -164,7 +164,12 @@ async def open_debts(conn: AsyncConnection, party_id: UUID, accounts: tuple[str,
         if r["debt_type"] == "opening":
             label = f"Opening balance {r['effective_date'].isoformat()}"
         else:
-            kind = {"sale": "Sale", "sale_fee_farmer": "Farmer fee", "sale_fee_buyer": "Buyer fee"}[r["debt_type"]]
+            kind = {
+                "sale": "Sale",
+                "sale_fee_farmer": "Farmer fee",
+                "sale_fee_buyer": "Buyer fee",
+                "commission_true_up": "Commission true-up",
+            }[r["debt_type"]]
             label = f"{kind} {r['lot_ref']} {dec_str(r['quantity'])} {r['unit']} x {r['rate_rupees']}"
         out.append(
             Debt(
@@ -329,7 +334,9 @@ async def day_summary(conn: AsyncConnection, business_date: date) -> dict[str, A
     commission = await fetch_one(
         conn,
         """
-        SELECT coalesce(sum(jl.credit_paise - jl.debit_paise), 0) AS c
+        SELECT
+          coalesce(sum(jl.credit_paise - jl.debit_paise) FILTER (WHERE j.effective_date = :d), 0) AS c,
+          coalesce(sum(jl.credit_paise - jl.debit_paise) FILTER (WHERE j.effective_date < :d), 0) AS prior
         FROM journal_line jl JOIN journal j ON j.id = jl.journal_id
         WHERE jl.account = 'commission_income' AND j.posting_date = :d
         """,
@@ -398,6 +405,7 @@ async def day_summary(conn: AsyncConnection, business_date: date) -> dict[str, A
         "sales": {"full_settlement": sale_block("full_settlement"), "fee_only": sale_block("fee_only")},
         "fee_only_label": "Fee-only trades: produce value is informational, not broker money.",
         "commission_accrued_paise": str(commission["c"] if commission else 0),
+        "prior_period_commission_adjustment_paise": str(commission["prior"] if commission else 0),
         "money_by_account": {
             m["account"]: {"inflow_paise": str(m["inflow"]), "outflow_paise": str(m["outflow"])} for m in money
         },
@@ -513,3 +521,23 @@ async def charge_issues(conn: AsyncConnection, workspace_id: UUID, business_date
                 if amount > 0:
                     issue(f"Lot {ref}: buyer-paid {cat} of {amount} paise was not charged to any buyer.")
     return issues
+
+
+async def lot_commission_posted(conn: AsyncConnection, lot_id: UUID) -> dict[str, int]:
+    """Live gross and posted commission per side for a lot: sale deltas plus amendment true-ups."""
+    row = await fetch_one(
+        conn,
+        f"""
+        SELECT
+          coalesce((SELECT sum(gross_paise) FROM sale s WHERE s.lot_id = :lot AND {live("s")}), 0) AS gross,
+          coalesce((SELECT sum(farmer_fee_paise) FROM sale s WHERE s.lot_id = :lot AND {live("s")}), 0)
+            + coalesce((SELECT sum(amount_paise) FROM commission_adjustment c
+                        WHERE c.lot_id = :lot AND c.side = 'farmer' AND {live("c")}), 0) AS farmer,
+          coalesce((SELECT sum(buyer_fee_paise) FROM sale s WHERE s.lot_id = :lot AND {live("s")}), 0)
+            + coalesce((SELECT sum(amount_paise) FROM commission_adjustment c
+                        WHERE c.lot_id = :lot AND c.side = 'buyer' AND {live("c")}), 0) AS buyer
+        """,
+        {"lot": lot_id},
+    )
+    assert row is not None
+    return {"gross": int(row["gross"]), "farmer": int(row["farmer"]), "buyer": int(row["buyer"])}

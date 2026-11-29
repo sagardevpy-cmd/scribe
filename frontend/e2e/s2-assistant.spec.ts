@@ -54,3 +54,39 @@ test("sample workspace: picker sends a labelled fictional sample input that appe
   await expect(timeline).toBeVisible({ timeout: 20_000 });
   await expect(timeline.getByTestId("sample-input-label").first()).toHaveText("Fictional sample input");
 });
+
+test.describe("WEB-06 capture fallbacks (synthetic browser stubs)", () => {
+  test("no mediaDevices API: recording disabled, typed entry offered", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "mediaDevices", { value: undefined, configurable: true });
+    });
+    const ws = await openSample(page);
+    await page.goto(`/w/${ws}/assistant`);
+    await expect(page.getByTestId("record-toggle")).toBeDisabled();
+    await expect(page.getByText("Recording is not available in this browser. Type the sale below.")).toBeVisible();
+    await expect(page.getByLabel("What happened?")).toBeEditable();
+  });
+
+  test("MediaRecorder unsupported: recording disabled, typed entry offered", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, "MediaRecorder", { value: undefined, configurable: true });
+    });
+    const ws = await openSample(page);
+    await page.goto(`/w/${ws}/assistant`);
+    await expect(page.getByTestId("record-toggle")).toBeDisabled();
+    await expect(page.getByText("Recording is not available in this browser. Type the sale below.")).toBeVisible();
+    await expect(page.getByLabel("What happened?")).toBeEditable();
+  });
+
+  test("no microphone device: clear message and typed entry", async ({ page }) => {
+    await page.addInitScript(() => {
+      const md = navigator.mediaDevices as MediaDevices | undefined;
+      if (md) md.getUserMedia = () => Promise.reject(new DOMException("none", "NotFoundError"));
+    });
+    const ws = await openSample(page);
+    await page.goto(`/w/${ws}/assistant`);
+    await page.getByTestId("record-toggle").click();
+    await expect(page.getByText("No microphone found")).toBeVisible();
+    await expect(page.getByLabel("What happened?")).toBeEditable();
+  });
+});

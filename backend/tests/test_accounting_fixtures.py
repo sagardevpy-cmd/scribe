@@ -293,7 +293,19 @@ async def test_pol02_fifo_and_override(client_factory: Any) -> None:
             "allocations": [{"debt_id": debts[1]["debt_id"], "amount_paise": "150001"}],
         },
     )
-    assert r.status_code == 422
+    assert r.status_code == 422  # allocations exceed the amount received: invalid input, not a balance change
+    over = await draft_ok(
+        c,
+        "/api/collections/drafts",
+        {
+            "party_id": buyer["id"],
+            "amount_paise": "150001",
+            "mode": "upi",
+            "allocations": [{"debt_id": debts[1]["debt_id"], "amount_paise": "150001"}],
+        },
+    )
+    assert over["status"] == "blocked" and over["preview"]["missing_fields"] == ["allocations"]
+    assert "only ₹1,500.00 is outstanding" in over["preview"]["warnings"][0]
 
 
 async def test_competing_collections_same_debt(client_factory: Any) -> None:
@@ -327,7 +339,12 @@ async def test_competing_collections_same_debt(client_factory: Any) -> None:
     e1 = await draft_ok(c, "/api/collections/drafts", body)
     e2 = await draft_ok(c, "/api/collections/drafts", body)
     r1, r2 = await asyncio.gather(c.confirm(e1), c.confirm(e2))
-    assert sorted([r1.status_code, r2.status_code]) == [200, 422]
+    assert sorted([r1.status_code, r2.status_code]) == [200, 409]
+    loser = r1 if r1.status_code == 409 else r2
+    assert loser.json()["error"]["code"] == "preview_changed"
+    refreshed = loser.json()["error"]["details"]["draft"]
+    assert refreshed["status"] == "blocked" and refreshed["preview"]["missing_fields"] == ["allocations"]
+    assert refreshed["revision"] == 2 and not refreshed["can_confirm"]
     assert superuser_sql(
         "SELECT sum(amount_paise) FROM allocation WHERE receivable_id = %s", (debt[0]["debt_id"],)
     ) == [(100000,)]
@@ -404,11 +421,13 @@ async def test_s314_party_credit_applied_at_most_once(client_factory: Any) -> No
     assert a1["preview"]["party_credit_after_paise"] == "20000"
     await confirm_ok(c, a1)
     r = await c.confirm(a2)
-    assert r.status_code == 422
+    assert r.status_code == 409 and r.json()["error"]["code"] == "preview_changed"
+    refreshed = r.json()["error"]["details"]["draft"]
+    assert refreshed["status"] == "blocked" and refreshed["preview"]["missing_fields"] == ["amount_paise"]
     b = await balances(c, buyer["id"])
     assert b["party_credit_paise"] == "20000" and b["buyer_receivable_paise"] == "0"
-    r = await c.post("/api/collections/drafts", {**body, "amount_paise": "20001"})
-    assert r.status_code == 422
+    over = await draft_ok(c, "/api/collections/drafts", {**body, "amount_paise": "20001"})
+    assert over["status"] == "blocked" and "Only ₹200.00 of credit" in over["preview"]["warnings"][0]
     totals = ledger_totals()
     assert totals["cash"] == 50000 and "commission_income" not in totals
     summary = (await c.get("/api/reports/day-summary")).json()
@@ -439,3 +458,35 @@ async def test_farmer_day_settlement_and_later_sales(owner: ApiClient, farmer: d
     assert superuser_sql("SELECT count(*), count(DISTINCT sale_id) FROM settlement_item WHERE item_type = 'sale'") == [
         (3, 3)
     ]
+
+
+async def test_repeat_opening_balance_is_visible(owner: ApiClient) -> None:
+    buyer = await owner.create_party("Salim", ["buyer"], locality="Azadpur")
+    await opening(owner, buyer["id"], "buyer_receivable", "650000")
+    body = {
+        "party_id": buyer["id"],
+        "kind": "buyer_receivable",
+        "amount_paise": "650000",
+        "effective_date": "2026-11-01",
+        "source_note": "old khata book",
+    }
+    d = await draft_ok(owner, "/api/opening-balances/drafts", body)
+    p = d["preview"]
+    assert [e["amount_paise"] for e in p["existing_openings"]] == ["650000"]
+    assert p["warnings"] == [
+        "An opening balance of ₹6,500.00 for this party is already recorded on 2026-11-01 (old khata book). "
+        "Confirm only if this is an additional amount."
+    ]
+    assert d["can_confirm"]
+    other = await draft_ok(
+        owner, "/api/opening-balances/drafts", {**body, "kind": "buyer_receivable", "amount_paise": "1"}
+    )
+    assert other["preview"]["existing_openings"] and other["preview"]["warnings"]
+    farmer = await owner.create_party("Ramesh", ["farmer"], locality="Baldi")
+    fresh_d = await draft_ok(
+        owner, "/api/opening-balances/drafts", {**body, "party_id": farmer["id"], "kind": "farmer_advance"}
+    )
+    assert fresh_d["preview"]["existing_openings"] == [] and fresh_d["preview"]["warnings"] == []
+    # a deliberate second entry still posts, and the earlier one is unchanged
+    await confirm_ok(owner, d)
+    assert (await balances(owner, buyer["id"]))["buyer_receivable_paise"] == "1300000"

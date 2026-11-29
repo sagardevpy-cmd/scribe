@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from google.adk.agents import LlmAgent
@@ -16,6 +19,7 @@ from google.adk.models import Gemini
 from google.adk.runners import Runner
 from google.adk.sessions import DatabaseSessionService
 from google.genai import Client, errors, types
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from app.config import sqlalchemy_url
@@ -47,6 +51,9 @@ Rules:
   If it reports missing fields, call ask_clarification asking only for those fields.
 - If the buyer or farmer does not exist, call propose_party for them (role buyer or farmer) and say the sale will
   resume after the party is confirmed.
+- If the message corrects an earlier draft (e.g. "rate teen sau tees", "quantity das karo") call patch_draft with only
+  the changed fields; to drop a draft call cancel_draft. Never propose a new sale for a correction. If the tool
+  reports ambiguity, ask which draft using the listed candidates.
 - If the user refers to "that one", "haan" or "same as before" and it is not unambiguous from this conversation,
   ask which entry they mean.
 - At most {MAX_INSTRUCTIONS} instructions per message. If there are more, do not propose anything; call
@@ -106,21 +113,59 @@ def build_tools(scope: ToolScope) -> list[Any]:
         """Propose creating a new farmer or buyer (role 'farmer' or 'buyer'). The user confirms it separately."""
         return await scope.propose_party(display_name, role, locality, original_script_name)
 
+    async def patch_draft(
+        rate_rupees: str | None = None,
+        quantity: str | None = None,
+        payment_mode: str | None = None,
+        amount_received_rupees: str | None = None,
+        price_unit: str | None = None,
+    ) -> dict:
+        """Change fields of the user's open sale draft. The server picks the draft (reply target or the only open
+        one) and reports ambiguities; pass only the fields the user changed."""
+        return await scope.patch_draft(rate_rupees, quantity, payment_mode, amount_received_rupees, price_unit)
+
+    async def cancel_draft() -> dict:
+        """Cancel the user's open draft (server picks it; ambiguous targets are reported). Nothing is saved."""
+        return await scope.cancel_draft()
+
     async def ask_clarification(question: str, missing_fields: list[str] | None = None) -> dict:
         """Ask the user one short question; missing_fields names the fields still needed."""
         return await scope.ask_clarification(question, missing_fields)
 
-    return [find_parties, find_open_lots, propose_sale, propose_party, ask_clarification]
+    return [find_parties, find_open_lots, propose_sale, propose_party, patch_draft, cancel_draft, ask_clarification]
+
+
+_ADK_SCOPE: ContextVar[tuple[str, str] | None] = ContextVar("adk_scope", default=None)
+
+
+@contextmanager
+def adk_scope(workspace_id: str, actor_user_id: str) -> Iterator[None]:
+    """Trusted scope for ADK store access; RLS on adk.* matches user_id to '<workspace>:<actor>'."""
+    token = _ADK_SCOPE.set((str(workspace_id), str(actor_user_id)))
+    try:
+        yield
+    finally:
+        _ADK_SCOPE.reset(token)
 
 
 def adk_engine(database_url: str) -> AsyncEngine:
-    return create_async_engine(
+    engine = create_async_engine(
         sqlalchemy_url(database_url),
         pool_size=2,
         max_overflow=2,
         pool_pre_ping=True,
         connect_args={"options": "-c search_path=adk"},
     )
+
+    @event.listens_for(engine.sync_engine, "begin")
+    def _apply_scope(conn: Any) -> None:
+        ws, uid = _ADK_SCOPE.get() or ("", "")
+        conn.exec_driver_sql(
+            "SELECT set_config('app.workspace_id', %(ws)s, true), set_config('app.user_id', %(uid)s, true)",
+            {"ws": ws, "uid": uid},
+        )
+
+    return engine
 
 
 def session_user_id(turn: TurnInput) -> str:
@@ -139,6 +184,10 @@ class AdkGeminiInterpreter:
         await self._engine.dispose()
 
     async def interpret(self, turn: TurnInput, tools: ToolScope) -> Interpretation:
+        with adk_scope(turn.workspace_id, turn.actor_user_id):
+            return await self._interpret(turn, tools)
+
+    async def _interpret(self, turn: TurnInput, tools: ToolScope) -> Interpretation:
         started = time.monotonic()
         agent = LlmAgent(
             name="tradescribe_interpreter",
@@ -160,11 +209,11 @@ class AdkGeminiInterpreter:
         calls: list[str] = []
 
         async def run() -> None:
-            async for event in runner.run_async(user_id=user_id, session_id=turn.conversation_id, new_message=message):
-                for fc in event.get_function_calls() or []:
+            async for ev in runner.run_async(user_id=user_id, session_id=turn.conversation_id, new_message=message):
+                for fc in ev.get_function_calls() or []:
                     calls.append(fc.name or "")
-                if event.is_final_response() and event.content and event.content.parts:
-                    replies.extend(p.text for p in event.content.parts if p.text)
+                if ev.is_final_response() and ev.content and ev.content.parts:
+                    replies.extend(p.text for p in ev.content.parts if p.text)
 
         try:
             await asyncio.wait_for(run(), timeout=self.timeout)

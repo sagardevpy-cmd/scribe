@@ -12,4 +12,5 @@ docker run --rm --add-host=host.docker.internal:host-gateway \
   -e TEST_DATABASE_URL="postgresql://postgres:postgres@$H:$PORT/scribe" \
   -e TEST_DATABASE_MIGRATION_URL="postgresql://scribe_owner:scribe_owner_dev@$H:$PORT/scribe" \
   -e TEST_DATABASE_URL_APP="postgresql://scribe_app:scribe_app_dev@$H:$PORT/scribe" \
+  -e ARTIFACT_BACKEND \
   scribe-backend-test sh -c 'uv sync -q --frozen && uv run pytest -q -p no:cacheprovider "$@"' sh "$@"

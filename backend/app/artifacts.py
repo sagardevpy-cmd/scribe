@@ -1,5 +1,7 @@
-"""Private local artifact storage. Files live under ARTIFACT_ROOT/<workspace_id>/<uuid> and are never served
-directly; metadata rows are workspace scoped like every other domain row."""
+"""Private artifact storage. The local adapter keeps files under ARTIFACT_ROOT/<workspace_id>/<uuid>; the postgres
+adapter (app.artifacts_pg, ARTIFACT_BACKEND=postgres) keeps bytes in the RLS-scoped artifact_blob table for hosts
+without a durable disk. Bytes are never served directly; metadata rows are workspace scoped like every other domain
+row, and every consumer obtains its store from build_artifact_store(settings)."""
 
 from __future__ import annotations
 
@@ -7,7 +9,7 @@ import hashlib
 import os
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -15,7 +17,33 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app.db import execute, fetch_one
 from app.errors import not_found
 
+if TYPE_CHECKING:
+    from app.config import Settings
+
 MAX_ARTIFACT_BYTES = 25 * 1024 * 1024
+
+
+class ArtifactStore(Protocol):
+    async def put(
+        self,
+        conn: AsyncConnection,
+        workspace_id: UUID,
+        data: bytes,
+        content_type: str,
+        created_by: UUID | None = None,
+    ) -> dict[str, Any]: ...
+
+    async def get(self, conn: AsyncConnection, artifact_id: UUID) -> tuple[dict[str, Any], bytes]: ...
+
+    async def exists(self, conn: AsyncConnection, artifact_id: UUID) -> bool: ...
+
+
+def build_artifact_store(settings: Settings) -> ArtifactStore:
+    if settings.artifact_backend == "postgres":
+        from app.artifacts_pg import PostgresArtifactStore
+
+        return PostgresArtifactStore()
+    return LocalArtifactStore(settings.artifact_root)
 
 
 class LocalArtifactStore:
@@ -81,3 +109,7 @@ class LocalArtifactStore:
         if hashlib.sha256(data).hexdigest() != row["sha256"]:
             raise RuntimeError("artifact content does not match its recorded digest")
         return row, data
+
+    async def exists(self, conn: AsyncConnection, artifact_id: UUID) -> bool:
+        row = await fetch_one(conn, "SELECT storage_path FROM artifact WHERE id = :id", {"id": artifact_id})
+        return row is not None and (self.root / row["storage_path"]).is_file()

@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
+import { isApiError } from "../../api/client";
+import { queryKeys } from "../../api/endpoints";
 import {
   documentKeys,
   documentsApi,
@@ -177,6 +179,7 @@ function DocumentActions({ doc }: { doc: DocumentMeta }) {
         </Button>
       </div>
       {error ? <Alert tone="error">{error}</Alert> : null}
+      {doc.type === "lot_patti" || doc.type === "farmer_daily_patti" ? <SendToFarmer doc={doc} /> : null}
     </div>
   );
 }
@@ -223,5 +226,64 @@ function DocumentList() {
         </ul>
       )}
     </Card>
+  );
+}
+
+function SendToFarmer({ doc }: { doc: DocumentMeta }) {
+  const ws = useWorkspace();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [phone, setPhone] = useState("");
+  const create = useMutation({
+    mutationFn: () =>
+      documentsApi.createDeliveryDraft(ws.workspaceId, doc.id, {
+        destination_phone: phone.trim(),
+        channel: "whatsapp",
+        ...(LANGUAGE_OPTIONS.some((l) => l.value === doc.language) ? { language: doc.language as Language } : {}),
+      }),
+    onSuccess: async (draft) => {
+      queryClient.setQueryData(queryKeys.draft(draft.id), draft);
+      await navigate(ws.path(`drafts/${draft.id}`));
+    },
+  });
+  const fieldError = isApiError(create.error, "validation_failed") ? (create.error.fields["destination_phone"] ?? create.error.message) : undefined;
+  if (!open) {
+    return (
+      <Button variant="ghost" className="self-start" onClick={() => setOpen(true)} aria-expanded={false}>
+        Send to farmer on WhatsApp
+      </Button>
+    );
+  }
+  return (
+    <form
+      noValidate
+      className="flex flex-col gap-2 rounded-xl border border-stone-300 p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        create.mutate();
+      }}
+    >
+      <TextField
+        id={`deliver-phone-${doc.id}`}
+        label="Farmer's WhatsApp number"
+        hint="With country code, for example +919812345678. You will see a preview first; nothing is sent until you confirm."
+        type="tel"
+        inputMode="tel"
+        autoComplete="off"
+        value={phone}
+        onChange={(e) => setPhone(e.target.value)}
+        error={fieldError}
+      />
+      {create.isError && !fieldError ? <Alert tone="error">{create.error.message}</Alert> : null}
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Button type="submit" variant="secondary" loading={create.isPending} loadingText="Preparing…" data-testid="delivery-preview">
+          Preview message
+        </Button>
+        <Button variant="ghost" onClick={() => setOpen(false)}>
+          Not now
+        </Button>
+      </div>
+    </form>
   );
 }

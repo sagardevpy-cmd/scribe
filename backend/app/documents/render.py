@@ -117,8 +117,15 @@ def _lot_patti(snap: dict[str, Any], L: dict[str, str]) -> dict[str, Any]:
         (L["prior_payouts"], "- " + format_inr(t["prior_payouts_paise"]), False),
         (L["remaining_payable"], format_inr(t["remaining_payable_paise"]), True),
     ]
+    if snap.get("fee_only"):
+        # Brokerage statement: only the broker's fees; produce value is informational and settled directly.
+        totals = [
+            (L["trade_value"] + " *", format_inr(t["fee_only_gross_paise"]), False),
+            (L["farmer_commission"], format_inr(t["fee_only_farmer_fee_paise"]), True),
+            (L["buyer_fee"], format_inr(t["buyer_fee_paise"]), True),
+        ]
     summary = {"title": L["deductions"], "headers": [], "rows": [], "numeric": set(), "totals": totals, "notes": []}
-    if int(t["buyer_fee_paise"]):
+    if int(t["buyer_fee_paise"]) and not snap.get("fee_only"):
         summary["notes"].append(f"{L['buyer_fee']}: {format_inr(t['buyer_fee_paise'])} — {L['buyer_fee_note']}")
     account = {
         "title": f"{L['farmer']} · {farmer['ref']}",
@@ -128,6 +135,11 @@ def _lot_patti(snap: dict[str, Any], L: dict[str, str]) -> dict[str, Any]:
         "totals": [
             (L["farmer_payable_balance"], format_inr(t["farmer_account_payable_paise"]), True),
             (L["advance_outstanding"], format_inr(t["farmer_account_advance_paise"]), False),
+            *(
+                [(L["fees_due"], format_inr(t.get("farmer_account_fee_due_paise", "0")), True)]
+                if snap.get("fee_only")
+                else []
+            ),
         ],
         "notes": [],
     }
@@ -147,6 +159,22 @@ def _lot_patti(snap: dict[str, Any], L: dict[str, str]) -> dict[str, Any]:
             }
         )
     return {"title": title, "meta": meta, "banner": banner, "banner_class": cls, "sections": sections, "notes": notes}
+
+
+def _merged_section(snap: dict[str, Any], L: dict[str, str], key: str) -> list[dict[str, Any]]:
+    sources = snap.get("merged_sources") or []
+    if not sources:
+        return []
+    return [
+        {
+            "title": L["merged_accounts"],
+            "headers": [L["farmer"] if key != "buyer_receivable_paise" else L["buyer"], L["amount"]],
+            "rows": [[f"{m['ref']} · {m['name']}", format_inr(m["closing"][key])] for m in sources],
+            "numeric": {1},
+            "totals": [(L["combined_total"], format_inr(snap["combined_closing"][key]), True)],
+            "notes": [],
+        }
+    ]
 
 
 def _daily(snap: dict[str, Any], L: dict[str, str]) -> dict[str, Any]:
@@ -225,7 +253,7 @@ def _daily(snap: dict[str, Any], L: dict[str, str]) -> dict[str, Any]:
         "meta": meta,
         "banner": banner,
         "banner_class": "open",
-        "sections": [lots, sales, settlements, payouts],
+        "sections": [lots, sales, settlements, payouts, *_merged_section(snap, L, "farmer_payable_paise")],
         "notes": [],
     }
 
@@ -248,15 +276,16 @@ def _buyer(snap: dict[str, Any], L: dict[str, str]) -> dict[str, Any]:
             (L["collections"], "- " + format_inr(t["collected_paise"]), False),
             (L["closing_due"], format_inr(c["buyer_receivable_paise"]), True),
             (L["party_credit"], format_inr(c["party_credit_paise"]), False),
+            (L["fees_due"], format_inr(c.get("fee_receivable_paise", "0")), False),
         ],
-        "notes": [],
+        "notes": [f"* {L['fee_only_note']}"] if any(x["deal_mode"] == "fee_only" for x in snap["sales"]) else [],
     }
     return {
         "title": L["title_buyer_statement"],
         "meta": meta,
         "banner": None,
         "banner_class": "",
-        "sections": [sales, collections],
+        "sections": [sales, collections, *_merged_section(snap, L, "buyer_receivable_paise")],
         "notes": [],
     }
 

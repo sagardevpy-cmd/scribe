@@ -2,7 +2,8 @@
 
 The amendment business event carries the reversal journal: the original lines mirrored, with the original effective
 date and today's posting date, plus each kind's side-effect undo (stock 'amend_in'/'amend_out', money_reversal row).
-A replacement is a second, linked business event (kind 'amendment_replacement') committed by the original kind's own
+A replacement is a second, linked business event (same kind as the original, idempotency key 'amend-repl:<id>',
+effective on the original date) committed by the original kind's own
 draft handler, so it is not counted as a new trade of today. Originals, documents and closure snapshots stay untouched;
 a closed original day becomes 'closed_with_amendments'.
 
@@ -22,13 +23,13 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app.context import WorkspaceContext, audit
 from app.dayclose.kinds import ensure_day
 from app.dayclose.notifications import notify_owners
-from app.db import execute, fetch_all, fetch_one
+from app.db import execute, fetch_all, fetch_one, scalar
 from app.domain.capabilities import DRAFT_CAPABILITY
 from app.domain.draft_kinds import HANDLERS, CommitInfo, DraftKind, Evaluation, _preview, _unknown
 from app.domain.ledger import Line, post_journal
 from app.domain.parties import party_balances
 from app.domain.values import ValueProblem, parse_paise, today_kolkata
-from app.errors import conflict, validation
+from app.errors import AppError, conflict, validation
 
 VOLATILE = frozenset({"proposed_lot_ref", "proposed_short_ref", "proposed_ref"})
 MONEY_KINDS = ("sale", "collection", "payout", "advance", "cost_payment", "settlement", "lot_return")
@@ -58,12 +59,28 @@ async def _mirrored(conn: AsyncConnection, event_id: UUID) -> list[Line]:
 
 
 async def _original_payload(conn: AsyncConnection, event: dict[str, Any]) -> dict[str, Any]:
-    if event["draft_id"] is None:
-        raise validation({"target_id": "This record has no editable source; use reverse."})
-    row = await fetch_one(conn, "SELECT payload FROM draft WHERE id = :id", {"id": event["draft_id"]})
-    if row is None:
-        raise validation({"target_id": "Original draft not visible."})
-    return dict(row["payload"])
+    """The draft payload behind a posted record; for an amendment replacement, the payload it was posted with."""
+    if event["draft_id"] is not None:
+        row = await fetch_one(conn, "SELECT payload FROM draft WHERE id = :id", {"id": event["draft_id"]})
+        if row is None:
+            raise validation({"target_id": "Original draft not visible."})
+        return dict(row["payload"])
+    key = event.get("idempotency_key") or ""
+    if key.startswith("amend-repl:"):
+        amend_event = UUID(key.split(":", 1)[1])
+        amend = await fetch_one(
+            conn,
+            "SELECT d.payload, l.original_event_id FROM business_event e JOIN draft d ON d.id = e.draft_id "
+            "JOIN amendment_link l ON l.amendment_event_id = e.id WHERE e.id = :id",
+            {"id": amend_event},
+        )
+        if amend is not None:
+            original = await fetch_one(
+                conn, "SELECT * FROM business_event WHERE id = :id", {"id": amend["original_event_id"]}
+            )
+            base = await _original_payload(conn, original) if original else {}
+            return {**base, **(amend["payload"].get("replacement") or {})}
+    raise validation({"target_id": "This record has no editable source; use reverse."})
 
 
 class AmendKind:
@@ -188,8 +205,44 @@ AMENDABLE: dict[str, AmendKind] = {
 }
 
 
+def _hash(preview: dict[str, Any] | None) -> str:
+    from app.domain.drafts import canonical_hash
+
+    return canonical_hash("amendment_replacement", {}, preview or {})
+
+
 def _strip(preview: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in preview.items() if k not in VOLATILE}
+
+
+async def _event_aggregates(conn: AsyncConnection, event_id: UUID) -> tuple[set[UUID], set[UUID]]:
+    lots: set[UUID] = set()
+    parties: set[UUID] = set()
+    for r in await fetch_all(
+        conn,
+        "SELECT DISTINCT jl.party_id FROM journal_line jl JOIN journal j ON j.id = jl.journal_id "
+        "WHERE j.business_event_id = :ev AND jl.party_id IS NOT NULL",
+        {"ev": event_id},
+    ):
+        parties.add(r["party_id"])
+    queries = {
+        "arrival": "SELECT lot_id FROM arrival WHERE business_event_id = :ev",
+        "sale": "SELECT lot_id, farmer_id, buyer_id FROM sale WHERE business_event_id = :ev",
+        "stock_return": "SELECT lot_id FROM stock_return WHERE business_event_id = :ev",
+        "payment": "SELECT lot_id, party_id FROM payment WHERE business_event_id = :ev",
+        "settlement_item": "SELECT s.lot_id FROM settlement_item i JOIN settlement st ON st.id = i.settlement_id "
+        "JOIN sale s ON s.id = i.sale_id WHERE st.business_event_id = :ev",
+    }
+    for table, sql in queries.items():
+        if not await scalar(conn, "SELECT to_regclass(:t) IS NOT NULL", {"t": table}):
+            continue
+        for r in await fetch_all(conn, sql, {"ev": event_id}):
+            if r.get("lot_id"):
+                lots.add(r["lot_id"])
+            for k in ("farmer_id", "buyer_id", "party_id"):
+                if r.get(k):
+                    parties.add(r[k])
+    return lots, parties
 
 
 async def _insert_event(conn: AsyncConnection, ctx: WorkspaceContext, kind: str, key: str, effective: date) -> UUID:
@@ -275,8 +328,54 @@ class Amendment(DraftKind):
         return event
 
     async def lock(self, conn: AsyncConnection, ctx: WorkspaceContext, payload: dict[str, Any]) -> None:
+        """Row locks held for the whole confirm transaction (outside the preview savepoint): lots asc, parties asc."""
         event = await self._event(conn, payload["target_id"])
         await execute(conn, "SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))", {"k": f"amend:{event['id']}"})
+        lots, parties = await _event_aggregates(conn, event["id"])
+        rhandler, rpayload = None, None
+        handler = AMENDABLE.get(event["kind"])
+        if handler is not None and payload["action"] == "replace":
+            try:
+                rkind, raw = await handler.replacement(conn, event, payload["replacement"] or {})
+                rhandler = HANDLERS[rkind]
+                rpayload = rhandler.normalize(raw)
+            except AppError:
+                rhandler = None  # evaluate reports the validation problem
+        if rpayload:
+            for key in ("lot_id",):
+                if rpayload.get(key):
+                    lots.add(UUID(str(rpayload[key])))
+            for key in ("party_id", "buyer_id", "farmer_id"):
+                if rpayload.get(key):
+                    parties.add(UUID(str(rpayload[key])))
+        if rhandler is not None and rhandler.kind == "settlement" and rpayload is not None:
+            # A settlement locks every lot of its farmer; take them all here so no lot is locked after a party.
+            farmer = rpayload.get("farmer_id")
+            if not farmer and rpayload.get("lot_id"):
+                farmer = await scalar(
+                    conn, "SELECT farmer_id FROM lot WHERE id = :id", {"id": UUID(str(rpayload["lot_id"]))}
+                )
+            if farmer:
+                for r in await fetch_all(conn, "SELECT id FROM lot WHERE farmer_id = :f", {"f": UUID(str(farmer))}):
+                    lots.add(r["id"])
+        # Lots first (so their sales cannot change underneath), then read their buyers, then parties.
+        for lot_id in sorted(lots):
+            row = await fetch_one(conn, "SELECT farmer_id FROM lot WHERE id = :id FOR UPDATE", {"id": lot_id})
+            if row:
+                parties.add(row["farmer_id"])
+        if lots and await scalar(conn, "SELECT to_regclass('sale') IS NOT NULL"):
+            # The sale-reversal commission true-up writes to the last live buyer after the reversal; match
+            # reverse_money_event's own lock set: every buyer on those lots.
+            for r in await fetch_all(
+                conn,
+                "SELECT DISTINCT buyer_id FROM sale s WHERE s.lot_id = ANY(:lots)",
+                {"lots": sorted(lots)},
+            ):
+                parties.add(r["buyer_id"])
+        for party_id in sorted(parties):
+            await execute(conn, "SELECT id FROM party WHERE id = :id FOR UPDATE", {"id": party_id})
+        if rhandler is not None and rpayload is not None:
+            await rhandler.lock(conn, ctx, rpayload)  # rows above are already held; adds kind-specific locks
 
     async def _common(self, conn: AsyncConnection, ctx: WorkspaceContext, payload: dict[str, Any]) -> tuple:
         event = await self._event(conn, payload["target_id"])
@@ -303,6 +402,9 @@ class Amendment(DraftKind):
         rkind, raw = await handler.replacement(conn, event, fields)
         rhandler = HANDLERS[rkind]
         rpayload = rhandler.normalize(raw)
+        from app.dayclose.merge import reject_merged_parties
+
+        await reject_merged_parties(conn, rkind, rpayload)
         await rhandler.lock(conn, ctx, rpayload)
         rev = await rhandler.evaluate(conn, ctx, rpayload)
         if rev.preview.get("missing_fields"):
@@ -318,6 +420,16 @@ class Amendment(DraftKind):
         try:
             sim_event = await _insert_event(conn, ctx, "amendment", f"amend-sim:{uuid.uuid4()}", effective)
             reversal = await handler.reverse(conn, ctx, event, sim_event, payload["replacement"])
+            # Post the reversal journal too, so the replacement is evaluated against the same state as at commit.
+            await post_journal(
+                conn,
+                ctx.workspace_id,
+                sim_event,
+                reversal,
+                effective_date=effective,
+                posting_date=today_kolkata(),
+                memo="amendment preview (rolled back)",
+            )
             repl_preview = None
             if payload["action"] == "replace":
                 _, _, rev = await self._replacement_eval(conn, ctx, event, handler, payload["replacement"])
@@ -372,19 +484,35 @@ class Amendment(DraftKind):
             prior_period=prior,
             links={"original_ref": event["receipt_ref"], "reversal_ref": None, "replacement_ref": None},
         )
-        return Evaluation(preview, {"event": event, "handler": handler, "effective": effective, "prior": prior})
+        return Evaluation(
+            preview,
+            {
+                "event": event,
+                "handler": handler,
+                "effective": effective,
+                "prior": prior,
+                "reversal_wire": [ln.wire() for ln in reversal],
+                "replacement_preview": repl_preview,
+            },
+        )
 
     async def _fields(self, conn: AsyncConnection, event: dict[str, Any]) -> dict[str, Any] | None:
-        if event["draft_id"] is None:
+        try:
+            return await _original_payload(conn, event)
+        except AppError:
             return None
-        row = await fetch_one(conn, "SELECT payload FROM draft WHERE id = :id", {"id": event["draft_id"]})
-        return dict(row["payload"]) if row else None
 
     async def commit(
         self, conn: AsyncConnection, ctx: WorkspaceContext, payload: dict[str, Any], ev: Evaluation, info: CommitInfo
     ) -> tuple[str, dict[str, Any]]:
         event, handler, effective = ev.plan["event"], ev.plan["handler"], ev.plan["effective"]
         lines = await handler.reverse(conn, ctx, event, info.event_id, payload["replacement"])
+        if [ln.wire() for ln in lines] != ev.plan["reversal_wire"]:
+            raise conflict(
+                "preview_changed",
+                "Something changed since this preview. Refresh it and confirm again.",
+                {"changed": ["reversal"]},
+            )
         journal_id = await post_journal(
             conn,
             ctx.workspace_id,
@@ -399,9 +527,17 @@ class Amendment(DraftKind):
         replacement_result = None
         if payload["action"] == "replace":
             rkind, rpayload, rev = await self._replacement_eval(conn, ctx, event, handler, payload["replacement"])
-            replacement_event = await _insert_event(
-                conn, ctx, "amendment_replacement", f"amend-repl:{info.event_id}", effective
-            )
+            now_preview, then = _strip(rev.preview), ev.plan["replacement_preview"] or {}
+            if _hash(now_preview) != _hash(then):
+                changed = sorted(k for k in set(now_preview) | set(then) if now_preview.get(k) != then.get(k))
+                raise conflict(
+                    "preview_changed",
+                    "Something changed since this preview. Refresh it and confirm again.",
+                    {"changed": changed},
+                )
+            # Same kind as the original so it can itself be corrected; the key marks it as a replacement and its
+            # effective date keeps it out of today's trade volume.
+            replacement_event = await _insert_event(conn, ctx, rkind, f"amend-repl:{info.event_id}", effective)
             _, replacement_result = await HANDLERS[rkind].commit(
                 conn,
                 ctx,

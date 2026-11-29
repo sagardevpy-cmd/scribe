@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyCaptureError, formatElapsed, pickMimeType } from "./mime";
+import { classifyCaptureError, classifyDuration, formatElapsed, HARD_CAP_MS, pickMimeType, PROCESSABLE_MS } from "./mime";
 
 describe("pickMimeType", () => {
   it("prefers webm/opus when supported", () => {
@@ -37,5 +37,17 @@ describe("formatElapsed", () => {
     expect(formatElapsed(0)).toBe("0:00");
     expect(formatElapsed(9_999)).toBe("0:09");
     expect(formatElapsed(30_000)).toBe("0:30");
+  });
+});
+
+describe("classifyDuration", () => {
+  it("treats up to 30 s as processable and anything longer as too long (never trimmed)", () => {
+    expect(classifyDuration(0)).toBe("ok");
+    expect(classifyDuration(PROCESSABLE_MS)).toBe("ok");
+    expect(classifyDuration(PROCESSABLE_MS + 1)).toBe("too_long");
+    expect(classifyDuration(45_000)).toBe("too_long");
+  });
+  it("keeps recording well past the 30 s processing limit before the hard safety cap", () => {
+    expect(HARD_CAP_MS).toBeGreaterThan(PROCESSABLE_MS * 2);
   });
 });

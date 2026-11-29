@@ -147,3 +147,13 @@ Frontend `DraftKind` union in `frontend/src/api/types.ts` is owned by s23-fronte
 ## Stable error codes added
 
 401 `invalid_signature` (webhook), 400 `rejected` (webhook payload), 413 `payload_too_large` (webhook), 503 `not_configured` / `whatsapp_not_configured`, 413 `audio_too_large`, 415 `unsupported_audio`, 409 `idempotency_conflict`, 409 `idempotency_key_reused`, 409 `last_owner`, 409 `day_closed`; asynchronous job error/state codes `too_long` / `audio_too_long`, `provider_unavailable`.
+
+## Late additions (final audit reconciliation)
+
+- Error codes: 422 `party_merged` (`details.fields`, `details.canonical_party_ids`); 409 `already_merged`, `merge_cycle`, `already_amended`, `already_reversed`, `amendment_exceeds_balance`, `reversal_blocked`, `already_carried`, `nothing_to_carry`, `lot_not_open`/`lot_*` disposition codes, `day_already_closed`, `document_not_rendered`; allocation/party-credit changes at confirm return 409 `preview_changed` with a refreshed draft.
+- `GET /api/parties?include_merged=true`; `GET /api/parties/{id}/balances` adds `merged_sources` and `aggregated_balances` (D36).
+- `GET /api/jobs/{id}` adds `reply`: server-generated assistant text ("Draft ready (not saved yet) …" or the clarification question); clients show it verbatim and never compose a "saved" message from intake state.
+- Draft kinds with `ECONOMIC = False` (only `document_delivery`) may confirm after day close; they never post journals or stock.
+- `GET /api/documents/{id}/pdf` (authenticated download). `POST /api/documents/{id}/read-out` is not implemented (TTS disabled, D34).
+- `POST /api/unit-conversions` (owner-only explicit conversion record; POL-07/D18).
+- Runtime: the image starts `python -m app.release.serve` (migrations when RUN_MIGRATIONS_ON_START, uvicorn on `${PORT:-8000}`); ARTIFACT_BACKEND is `local` or `postgres` (R2 not implemented, D35).

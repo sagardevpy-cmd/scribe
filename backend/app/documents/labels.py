@@ -6,6 +6,10 @@ LANGUAGES = ("hi", "en", "te", "ta", "mr", "pa", "bn")
 
 LABELS: dict[str, dict[str, str]] = {
     "en": {
+        "merged_accounts": "Merged accounts (history kept separately)",
+        "combined_total": "Combined total",
+        "fees_due": "Fees due",
+        "trade_value": "Underlying trade value (paid directly)",
         "title_lot_patti": "Lot patti",
         "title_daily_patti": "Daily farmer patti",
         "title_daily_open": "Daily statement (open lots)",
@@ -70,6 +74,10 @@ LABELS: dict[str, dict[str, str]] = {
         "mode_credit": "Credit",
     },
     "hi": {
+        "merged_accounts": "जोड़े गए खाते (इतिहास अलग रखा गया)",
+        "combined_total": "कुल मिलाकर",
+        "fees_due": "बकाया शुल्क",
+        "trade_value": "मूल सौदा मूल्य (सीधा भुगतान)",
         "title_lot_patti": "लॉट पट्टी",
         "title_daily_patti": "दैनिक किसान पट्टी",
         "title_daily_open": "दैनिक विवरण (खुले लॉट)",
@@ -132,6 +140,10 @@ LABELS: dict[str, dict[str, str]] = {
         "mode_credit": "उधार",
     },
     "mr": {
+        "merged_accounts": "जोडलेली खाती (इतिहास स्वतंत्र)",
+        "combined_total": "एकत्रित एकूण",
+        "fees_due": "बाकी शुल्क",
+        "trade_value": "मूळ व्यवहार मूल्य (थेट भरणा)",
         "title_lot_patti": "लॉट पट्टी",
         "title_daily_patti": "दैनिक शेतकरी पट्टी",
         "title_daily_open": "दैनिक विवरण (खुले लॉट)",
@@ -195,6 +207,10 @@ LABELS: dict[str, dict[str, str]] = {
         "mode_credit": "उधार",
     },
     "te": {
+        "merged_accounts": "విలీనమైన ఖాతాలు (చరిత్ర వేరుగా)",
+        "combined_total": "మొత్తం కలిపి",
+        "fees_due": "బాకీ రుసుము",
+        "trade_value": "అసలు వ్యాపార విలువ (నేరుగా చెల్లింపు)",
         "title_lot_patti": "లాట్ పట్టీ",
         "title_daily_patti": "రైతు రోజువారీ పట్టీ",
         "title_daily_open": "రోజువారీ వివరణ (తెరిచి ఉన్న లాట్లు)",
@@ -257,6 +273,10 @@ LABELS: dict[str, dict[str, str]] = {
         "mode_credit": "అప్పు",
     },
     "ta": {
+        "merged_accounts": "இணைக்கப்பட்ட கணக்குகள் (வரலாறு தனியாக)",
+        "combined_total": "மொத்தம் சேர்த்து",
+        "fees_due": "நிலுவை கட்டணம்",
+        "trade_value": "அடிப்படை வர்த்தக மதிப்பு (நேரடி செலுத்தல்)",
         "title_lot_patti": "லாட் பட்டி",
         "title_daily_patti": "விவசாயி தினசரி பட்டி",
         "title_daily_open": "தினசரி அறிக்கை (திறந்த லாட்கள்)",
@@ -319,6 +339,10 @@ LABELS: dict[str, dict[str, str]] = {
         "mode_credit": "கடன்",
     },
     "pa": {
+        "merged_accounts": "ਜੋੜੇ ਖਾਤੇ (ਇਤਿਹਾਸ ਵੱਖਰਾ)",
+        "combined_total": "ਕੁੱਲ ਮਿਲਾ ਕੇ",
+        "fees_due": "ਬਕਾਇਆ ਫੀਸ",
+        "trade_value": "ਮੂਲ ਸੌਦਾ ਮੁੱਲ (ਸਿੱਧਾ ਭੁਗਤਾਨ)",
         "title_lot_patti": "ਲਾਟ ਪੱਟੀ",
         "title_daily_patti": "ਕਿਸਾਨ ਰੋਜ਼ਾਨਾ ਪੱਟੀ",
         "title_daily_open": "ਰੋਜ਼ਾਨਾ ਵੇਰਵਾ (ਖੁੱਲ੍ਹੇ ਲਾਟ)",
@@ -381,6 +405,10 @@ LABELS: dict[str, dict[str, str]] = {
         "mode_credit": "ਉਧਾਰ",
     },
     "bn": {
+        "merged_accounts": "যুক্ত হিসাব (ইতিহাস আলাদা)",
+        "combined_total": "সর্বমোট",
+        "fees_due": "বকেয়া ফি",
+        "trade_value": "মূল লেনদেন মূল্য (সরাসরি প্রদান)",
         "title_lot_patti": "লট পট্টি",
         "title_daily_patti": "কৃষকের দৈনিক পট্টি",
         "title_daily_open": "দৈনিক বিবরণ (খোলা লট)",

@@ -1,5 +1,6 @@
 """Optional farmer document delivery (D34) as a `document_delivery` draft. Confirmation only queues a WhatsApp
-outbox request carrying a link-free text summary of the canonical snapshot; it posts no journal, stock or money.
+outbox request carrying the canonical PDF rendering (document message with a text caption; a text summary only when
+no rendering exists); it posts no journal, stock or money.
 Without WhatsApp credentials the draft stays blocked with reason `not_configured` (no simulated send)."""
 
 from __future__ import annotations
@@ -63,6 +64,7 @@ def summary_text(doc: dict[str, Any], language: str) -> str:
 
 class DocumentDelivery(DraftKind):
     kind = KIND
+    ECONOMIC = False  # queues a delivery only; allowed after the day is closed
     KEYS: ClassVar[set[str]] = {"document_id", "destination_phone", "channel", "language"}
 
     def normalize(self, raw: dict[str, Any]) -> dict[str, Any]:
@@ -163,14 +165,37 @@ class DocumentDelivery(DraftKind):
     ) -> tuple[str, dict[str, Any]]:
         doc = await self._doc(conn, payload)
         logical_key = f"document_delivery:{info.event_id}"
-        await enqueue_outbound(
+        # Send the canonical PDF rendering of this exact revision; text only if no rendering exists yet.
+        rendering = await fetch_one(
             conn,
-            logical_key=logical_key,
-            to_wa_id=payload["destination_phone"].lstrip("+"),
-            message_type="text",
-            body={"text": ev.plan["text"][:4000], "document_id": str(doc["id"])},
-            workspace_id=ctx.workspace_id,
+            "SELECT artifact_id, language FROM document_rendering WHERE document_id = :d "
+            "ORDER BY (language = :lang) DESC, created_at LIMIT 1",
+            {"d": doc["id"], "lang": ev.plan["language"]},
         )
+        to_wa = payload["destination_phone"].lstrip("+")
+        if rendering is not None:
+            await enqueue_outbound(
+                conn,
+                logical_key=logical_key,
+                to_wa_id=to_wa,
+                message_type="document",
+                body={
+                    "text": ev.plan["text"][:1000],
+                    "document_id": str(doc["id"]),
+                    "artifact_id": str(rendering["artifact_id"]),
+                    "filename": f"{doc['serial']}-r{doc['revision']}-{rendering['language']}.pdf",
+                },
+                workspace_id=ctx.workspace_id,
+            )
+        else:
+            await enqueue_outbound(
+                conn,
+                logical_key=logical_key,
+                to_wa_id=to_wa,
+                message_type="text",
+                body={"text": ev.plan["text"][:4000], "document_id": str(doc["id"])},
+                workspace_id=ctx.workspace_id,
+            )
         row = await fetch_one(
             conn, "SELECT id, state FROM whatsapp_outbound WHERE logical_key = :k", {"k": logical_key}
         )

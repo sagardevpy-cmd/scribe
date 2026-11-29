@@ -11,7 +11,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from app.artifacts import LocalArtifactStore
+from app.artifacts import ArtifactStore
 from app.context import WorkspaceContext, audit, workspace_transaction
 from app.db import execute, fetch_all, fetch_one, jsonb
 from app.documents import snapshots
@@ -143,7 +143,7 @@ async def _renderings(conn: AsyncConnection, document_id: UUID) -> list[str]:
 
 
 async def _ensure_rendering(
-    engine: AsyncEngine, store: LocalArtifactStore, actor: Actor, ws: UUID, doc: dict[str, Any], language: str
+    engine: AsyncEngine, store: ArtifactStore, actor: Actor, ws: UUID, doc: dict[str, Any], language: str
 ) -> None:
     async with workspace_transaction(engine, actor, ws) as (conn, _):
         if await fetch_one(
@@ -209,7 +209,7 @@ def today_tz():
 
 
 async def issue_statement(
-    engine: AsyncEngine, store: LocalArtifactStore, actor: Actor, ws: UUID, body: dict[str, Any]
+    engine: AsyncEngine, store: ArtifactStore, actor: Actor, ws: UUID, body: dict[str, Any]
 ) -> tuple[dict[str, Any], bool]:
     """Returns (document, created). Same posted snapshot -> same revision (no new row); changed -> new revision."""
     doc_type, subject_id, day, language = _parse_request(body)
@@ -331,7 +331,7 @@ async def list_documents(
 
 
 async def document_pdf(
-    engine: AsyncEngine, store: LocalArtifactStore, actor: Actor, ws: UUID, doc_id: UUID, language: str | None
+    engine: AsyncEngine, store: ArtifactStore, actor: Actor, ws: UUID, doc_id: UUID, language: str | None
 ) -> tuple[bytes, dict[str, Any]]:
     if language is not None and language not in LANGUAGES:
         raise validation({"language": "Use one of hi, en, te, ta, mr, pa, bn."})

@@ -1,6 +1,7 @@
 import { Card, KeyValues, Loading, PageTitle } from "../../components/ui";
 import { describeCommission, describeLabour, describeTransport, LANGUAGES } from "../../lib/onboarding";
 import { useWorkspace } from "../../state/workspace";
+import { UnitConversionsCard } from "../../features/sales/UnitConversions";
 
 export function Settings() {
   const ws = useWorkspace();
@@ -36,6 +37,7 @@ export function Settings() {
           {ws.can("manage_settings") ? " Editing settings will be available in a later update." : ""}
         </p>
       </Card>
+      <UnitConversionsCard />
     </>
   );
 }

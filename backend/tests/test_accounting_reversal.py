@@ -164,3 +164,84 @@ async def test_intake_correction_nets_received_quantity(app: Any, owner: ApiClie
     await _reverse(app, owner, ret_out["receipt"]["business_event_id"])
     got = (await owner.get(f"/api/lots/{lot['id']}")).json()
     assert (got["received_quantity"], got["available_quantity"]) == ("35", "35")
+
+
+async def _commission_total() -> int:
+    return -ledger_totals().get("commission_income", 0)
+
+
+async def test_reversal_trues_up_commission_both_sides(app: Any, client_factory: Any) -> None:
+    from tests.test_accounting_fixtures import charges, fresh
+
+    c = await fresh(client_factory, charges("both", "5", "5"))
+    farmer = await c.create_party("Ramesh", ["farmer"], locality="Baldi")
+    b1 = await c.create_party("Salim", ["buyer"], locality="Azadpur")
+    b2 = await c.create_party("Pappu", ["buyer"], locality="Azadpur")
+    lot = await c.create_lot(farmer["id"], transport_paise=None)
+    s1 = await sale(c, lot["id"], b1["id"], "1", "10", "credit")
+    await sale(c, lot["id"], b2["id"], "1", "10", "credit")
+    fees = superuser_sql("SELECT farmer_fee_paise, buyer_fee_paise FROM sale ORDER BY created_at")
+    assert fees == [(100, 100), (0, 0)]
+    # reversing S1 leaves Rs 10 live gross: policy 5% = 0.50 -> Rs 1 per side, but S2 posted 0 -> true up +Rs 1
+    await _reverse(app, c, s1["receipt"]["business_event_id"])
+    assert await _commission_total() == 200
+    assert sorted(superuser_sql("SELECT side, amount_paise FROM commission_adjustment")) == [
+        ("buyer", 100),
+        ("farmer", 100),
+    ]
+    assert (await balances(c, farmer["id"]))["farmer_payable_paise"] == str(1000 - 100)
+    assert (await balances(c, b2["id"]))["buyer_receivable_paise"] == "1100"
+    debts = (await c.get(f"/api/parties/{b2['id']}/ledger")).json()["debts"]
+    assert sorted((d["debt_type"], d["outstanding_paise"]) for d in debts) == [
+        ("commission_true_up", "100"),
+        ("sale", "1000"),
+    ]
+    # the next sale's delta counts the true-up: cumulative Rs 20 x 5% = Rs 1, already posted -> delta 0
+    s3 = await sale(c, lot["id"], b2["id"], "1", "10", "credit")
+    assert s3["receipt"]["result"]["sale"]["farmer_fee_paise"] == "0"
+    assert await _commission_total() == 200
+    s4 = await sale(c, lot["id"], b2["id"], "1", "10", "credit")
+    assert s4["receipt"]["result"]["sale"]["farmer_fee_paise"] == "100"
+    st = await draft_ok(c, "/api/settlements/drafts", {"subject": "lot", "lot_id": lot["id"], "advance_ids": []})
+    assert st["preview"]["farmer_fee_paise"] == "200" and st["preview"]["net_paise"] == str(3000 - 200)
+    await confirm_ok(c, st)
+    assert (await balances(c, farmer["id"]))["farmer_payable_paise"] == "2800"
+    assert superuser_sql("SELECT count(*) FROM settlement_item WHERE item_type = 'commission_adjustment'") == [(1,)]
+    all_journals_balanced()
+
+
+async def test_reversal_true_up_down_becomes_credit(app: Any, client_factory: Any) -> None:
+    from tests.test_accounting_fixtures import charges, fresh
+
+    c = await fresh(client_factory, charges("both", "5", "5"))
+    farmer = await c.create_party("Ramesh", ["farmer"], locality="Baldi")
+    b1 = await c.create_party("Salim", ["buyer"], locality="Azadpur")
+    lot = await c.create_lot(farmer["id"], transport_paise=None)
+    sales = [await sale(c, lot["id"], b1["id"], "1", "10", "credit") for _ in range(3)]
+    assert [r[0] for r in superuser_sql("SELECT farmer_fee_paise FROM sale ORDER BY created_at")] == [100, 0, 100]
+    # reversing the middle sale leaves Rs 20 (policy Rs 1) with Rs 2 posted -> true down Rs 1 per side
+    await _reverse(app, c, sales[1]["receipt"]["business_event_id"])
+    assert await _commission_total() == 200
+    b = await balances(c, b1["id"])
+    assert b["buyer_receivable_paise"] == str(2000 + 200) and b["party_credit_paise"] == "100"
+    assert (await balances(c, farmer["id"]))["farmer_payable_paise"] == str(2000 - 100)
+    all_journals_balanced()
+
+
+async def test_golden_sale_reversal_needs_no_true_up(app: Any, owner: ApiClient, farmer: dict[str, Any]) -> None:
+    salim = await owner.create_party("Salim", ["buyer"], locality="Azadpur")
+    pappu = await owner.create_party("Pappu", ["buyer"], locality="Azadpur")
+    gupta = await owner.create_party("Gupta", ["buyer"], locality="Azadpur")
+    lot = await owner.create_lot(farmer["id"])
+    s1 = await sale(owner, lot["id"], salim["id"], "12", "340", "credit")
+    await sale(owner, lot["id"], pappu["id"], "18", "330", "cash")
+    await sale(owner, lot["id"], gupta["id"], "10", "320", "credit")
+    assert await _commission_total() == 79300
+    await _reverse(app, owner, s1["receipt"]["business_event_id"])
+    # 6% of 9,140 = 548.40 -> 548 = 356 + 192 already posted
+    assert await _commission_total() == 54800
+    assert superuser_sql("SELECT count(*) FROM commission_adjustment") == [(0,)]
+    s = await sale(owner, lot["id"], salim["id"], "12", "340", "credit")
+    assert s["receipt"]["result"]["sale"]["farmer_fee_paise"] == "24500"
+    assert await _commission_total() == 79300
+    all_journals_balanced()

@@ -40,6 +40,7 @@ export function SaleDraftCard({ draft, busy, disabled, onPatch }: ExtensionProps
   const rate = str(pv(draft, "rate_rupees"));
   const mode = str(pv(draft, "payment_mode"));
   const gross = paise(p["gross_paise"]);
+  const conversion = obj(p["conversion"]);
   const open = draft.status === "awaiting_confirmation" || draft.status === "blocked";
   const buyerCandidates = arr(obj(p["candidates"])?.["buyers"] ?? p["buyer_candidates"]);
   const lotCandidates = arr(obj(p["candidates"])?.["lots"] ?? p["lot_candidates"]);
@@ -90,10 +91,20 @@ export function SaleDraftCard({ draft, busy, disabled, onPatch }: ExtensionProps
         <PartyBlock label="Farmer" party={p["farmer"]} />
         <PartyBlock label="Buyer" party={p["buyer"]} />
         <div className="mt-3 rounded-xl bg-brand-50 p-3" data-testid="sale-math">
-          <p className="tabular text-lg">
-            {formatQuantity(quantity, unit)} × {rate ? `₹${rate}` : "rate missing"}
-            {priceUnit ? ` per ${priceUnit}` : ""}
-          </p>
+          {conversion ? (
+            <p className="tabular text-lg" data-testid="sale-conversion-math">
+              {formatQuantity(quantity, unit)} × {str(conversion["factor"])} {str(conversion["to_unit"])} × {rate ? `₹${rate}` : "rate missing"}
+              <span className="block text-sm text-stone-700">
+                = {formatQuantity(str(p["priced_quantity"]), str(conversion["to_unit"]))} priced, using recorded conversion version {typeof conversion["version"] === "number" ? conversion["version"] : ""}
+                {str(conversion["provenance"]) ? ` (${str(conversion["provenance"])})` : ""}
+              </span>
+            </p>
+          ) : (
+            <p className="tabular text-lg">
+              {formatQuantity(quantity, unit)} × {rate ? `₹${rate}` : "rate missing"}
+              {priceUnit ? ` per ${priceUnit}` : ""}
+            </p>
+          )}
           <p className="tabular text-2xl font-bold" data-testid="sale-gross">
             = {gross ? formatPaise(gross) : "—"}
           </p>

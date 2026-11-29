@@ -75,7 +75,8 @@ EXPOSE 8000
 
 # Liveness only (no DB). Compose overrides this with /api/ready for app and disables it for worker/migrate.
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
-  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+  CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/api/health' % (os.environ.get('PORT') or '8000'), timeout=4)"]
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Listens on $PORT when set (Render), else 8000. RUN_MIGRATIONS_ON_START=true runs app.migrate first.
+CMD ["python", "-m", "app.release.serve"]
