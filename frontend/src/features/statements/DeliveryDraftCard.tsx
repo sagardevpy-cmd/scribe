@@ -16,10 +16,10 @@ export function DeliveryDraftCard({ draft }: ExtensionProps) {
     <>
       {!configured ? (
         <div data-testid="delivery-not-configured">
-          <Alert tone="warning" live={false} title="WhatsApp is not set up on this server">
+          <Alert tone="warning" live={false} title="Sending on WhatsApp isn't available right now">
             {reason === "not_configured" || !reason
-              ? "Nothing can be sent from here, and nothing will be simulated. Download or print the PDF and share it yourself."
-              : `This cannot be sent right now (${reason.replace(/_/g, " ")}).`}
+              ? "Nothing will be sent. Download or print the PDF and share it yourself."
+              : "This cannot be sent right now. Download or print the PDF and share it yourself."}
           </Alert>
         </div>
       ) : null}

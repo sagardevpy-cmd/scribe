@@ -6,9 +6,9 @@ export function uniqueSuffix(): string {
 
 export async function openSample(page: Page): Promise<string> {
   await page.goto("/");
-  await page.getByRole("button", { name: "Try the sample workspace" }).click();
+  await page.getByTestId("explore-sample").click();
   await page.waitForURL(/\/w\/[^/]+$/);
-  await expect(page.getByTestId("sample-banner")).toContainText("Sample workspace — fictional data");
+  await expect(page.getByTestId("sample-banner")).toContainText("Sample business — fictional data");
   const match = /\/w\/([^/]+)/.exec(new URL(page.url()).pathname);
   if (!match?.[1]) throw new Error(`No workspace id in ${page.url()}`);
   return match[1];

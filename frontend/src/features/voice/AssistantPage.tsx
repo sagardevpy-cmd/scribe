@@ -185,10 +185,8 @@ export function AssistantPage() {
       <PageTitle sub="Say or type a sale. You will see a draft to check before anything is saved.">Speak a sale</PageTitle>
 
       {notConfigured ? (
-        <Alert tone="warning" title="Voice understanding is not set up on this server" live={false}>
-          {!providers.speech.configured ? "Speech-to-text is not configured. " : ""}
-          {!providers.model.configured ? "The language model is not configured. " : ""}
-          Notes are still accepted and kept, but may not turn into drafts. You can always use the{" "}
+        <Alert tone="warning" title="Voice notes can't be understood right now" live={false}>
+          Notes you send are kept, but may not turn into drafts yet. You can always use the{" "}
           <Link to={ws.path("sales/new")} className="font-semibold underline underline-offset-4">
             New sale form
           </Link>

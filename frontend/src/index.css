@@ -1,15 +1,59 @@
 @import "tailwindcss";
 
+/*
+  TradeScribe design tokens. Shared by the public site and the in-app UI.
+  brand  = deep teal-green (primary actions, active nav, positive money)
+  accent = warm amber (highlights, sample notices, attention)
+  Neutrals use Tailwind stone; status colours use emerald / amber / red / sky.
+*/
 @theme {
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", "Noto Sans Telugu",
+  --font-sans: "Noto Sans Devanagari", "Noto Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Telugu",
     "Noto Sans Tamil", "Noto Sans Gurmukhi", "Noto Sans Bengali", "Helvetica Neue", Arial, sans-serif;
-  --color-brand-50: #f0f7f2;
-  --color-brand-100: #dcefe2;
-  --color-brand-600: #1f7a43;
-  --color-brand-700: #17663a;
-  --color-brand-800: #14532d;
-  --color-brand-900: #0f3f23;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  --color-brand-50: #effaf6;
+  --color-brand-100: #d7f2e7;
+  --color-brand-200: #b0e4d1;
+  --color-brand-300: #7dcfb4;
+  --color-brand-400: #45b393;
+  --color-brand-500: #22977a;
+  --color-brand-600: #157a63;
+  --color-brand-700: #126252;
+  --color-brand-800: #114e43;
+  --color-brand-900: #0f4038;
+  --color-brand-950: #062520;
+
+  --color-accent-50: #fff8eb;
+  --color-accent-100: #feeac7;
+  --color-accent-200: #fdd38a;
+  --color-accent-300: #fcb84d;
+  --color-accent-400: #fb9f24;
+  --color-accent-500: #f17f0b;
+  --color-accent-600: #d55d06;
+  --color-accent-700: #b13f09;
+  --color-accent-800: #8f310e;
+  --color-accent-900: #76290f;
+
+  --color-canvas: #f6f7f5;
+  --color-surface: #ffffff;
+  --color-line: #e3e5e1;
   --color-focus: #1d4ed8;
+
+  --shadow-card: 0 1px 2px 0 rgb(16 32 28 / 0.05), 0 1px 3px 0 rgb(16 32 28 / 0.07);
+  --shadow-raised: 0 4px 12px -2px rgb(16 32 28 / 0.1), 0 2px 4px -2px rgb(16 32 28 / 0.06);
+  --shadow-nav: 0 -1px 0 0 rgb(16 32 28 / 0.06), 0 -4px 16px -6px rgb(16 32 28 / 0.12);
+
+  --animate-shimmer: shimmer 1.4s ease-in-out infinite;
+
+  @keyframes shimmer {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.45;
+    }
+  }
 }
 
 @layer base {
@@ -19,16 +63,27 @@
   }
 
   body {
-    @apply bg-stone-50 text-stone-900 antialiased;
+    @apply bg-canvas text-stone-900 antialiased;
     font-family: var(--font-sans);
     font-size: 1rem;
     line-height: 1.5;
     overflow-x: hidden;
   }
 
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
   :focus-visible {
     outline: 3px solid var(--color-focus);
     outline-offset: 2px;
+  }
+
+  h1[tabindex="-1"]:focus:not(:focus-visible),
+  h1[tabindex="-1"]:focus {
+    outline: none;
   }
 
   input,
@@ -40,6 +95,16 @@
 
   [hidden] {
     display: none !important;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }
 

@@ -348,7 +348,7 @@ function DraftView({ draft, refetch }: { draft: Draft; refetch: () => void }) {
                 : needsChoice
                   ? "First choose an existing person or create a new one."
                   : missing.includes("whatsapp_not_configured")
-                    ? "WhatsApp is not set up on this server, so this cannot be sent."
+                    ? "Sending on WhatsApp isn't available right now, so this cannot be confirmed."
                     : missing.length > 0
                       ? "Add the missing details above first."
                     : "This draft cannot be confirmed yet."}

@@ -1,24 +1,51 @@
 import { expect, test } from "@playwright/test";
 import { expectNoHorizontalOverflow } from "./helpers";
+import { expectNoAxeViolations } from "./s2-helpers";
 
-test("landing shows TradeScribe, provider status and both entry choices", async ({ page, request }) => {
-  const config = (await (await request.get("/api/config")).json()) as { providers: { sms: { configured: boolean } } };
-
+test("home page shows the product story, sections and both calls to action", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "TradeScribe" })).toBeVisible();
-
-  const status = page.getByTestId("provider-status");
-  await expect(status).toBeVisible();
-  await expect(status).toContainText("SMS sign-in");
-  await expect(status).toContainText(config.providers.sms.configured ? "Ready" : "Not set up");
-
-  await expect(page.getByRole("button", { name: "Try the sample workspace" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Sign in with your phone" })).toBeVisible();
-  if (config.providers.sms.configured) {
-    await expect(page.getByRole("link", { name: "Sign in with your phone" })).toBeVisible();
-  } else {
-    await expect(page.getByText("Phone sign-in is not available yet")).toBeVisible();
-    await expect(page.getByRole("link", { name: "Sign in with your phone" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: "Speak your sales. Get clean accounts." })).toBeVisible();
+  await expect(page.getByTestId("hero-start")).toHaveAttribute("href", "/signup");
+  await expect(page.getByTestId("hero-login")).toHaveAttribute("href", "/login");
+  await expect(page.getByTestId("explore-sample")).toHaveText("Explore with sample data — no sign-up");
+  for (const name of ["How it works", "Everything a commission shop runs on", "Built for", "Pattis in seven languages, voice in Hindi", "Your books stay yours", "Questions", "Start your free account"]) {
+    await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
   }
+  for (const native of ["हिन्दी", "తెలుగు", "தமிழ்", "मराठी", "ਪੰਜਾਬੀ", "বাংলা"]) {
+    await expect(page.getByTestId("language-strip")).toContainText(native);
+  }
+  await expect(page.getByText("Free during the pilot").first()).toBeVisible();
+  await expect(page.getByText("Telugu, Tamil, Marathi, Punjabi and Bengali voice is being tested.").first()).toBeVisible();
+  await expect(page.getByText("Illustration", { exact: true })).toBeVisible();
+  await page.getByText("Can the AI save a sale without me?").click();
+  await expect(page.getByText("The assistant only prepares a draft.")).toBeVisible();
+  await expect(page.getByRole("contentinfo")).toContainText("Made by Team Dhwani");
+  const text = (await page.locator("body").innerText()).toLowerCase();
+  for (const leak of ["demo", "service status", "configured", "twilio", "sarvam", "gemini", "provider", "not set up"]) {
+    expect(text, `home page must not show provider status (${leak})`).not.toContain(leak);
+  }
+  await expectNoAxeViolations(page, "home");
   await expectNoHorizontalOverflow(page);
+});
+
+test("header links reach signup and login; Hindi toggle is remembered", async ({ page, isMobile }) => {
+  await page.goto("/");
+  if (isMobile) await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByTestId("lang-toggle").filter({ visible: true }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "बोल के लिखो, पक्का हिसाब।" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", "hi");
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "बोल के लिखो, पक्का हिसाब।" })).toBeVisible();
+  await expectNoAxeViolations(page, "home (hi)");
+  if (isMobile) await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByTestId("lang-toggle").filter({ visible: true }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Speak your sales. Get clean accounts." })).toBeVisible();
+
+  await page.getByRole("link", { name: "Start free" }).first().click();
+  await expect(page).toHaveURL(/\/signup$/);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.goto("/");
+  if (isMobile) await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("link", { name: "Log in" }).filter({ visible: true }).first().click();
+  await expect(page).toHaveURL(/\/login$/);
 });

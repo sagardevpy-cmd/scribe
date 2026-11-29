@@ -4,7 +4,7 @@ import { isApiError } from "../../api/client";
 import { api, queryKeys } from "../../api/endpoints";
 import type { Party, PartyBalances, PartyBalanceSet } from "../../api/types";
 import { PartyIdentity } from "../../components/draft/PreviewParts";
-import { Alert, Amount, Button, Card, KeyValues, LinkButton, Loading, PageTitle } from "../../components/ui";
+import { Alert, BalanceAmount, Button, Card, KeyValues, LinkButton, Loading, PageTitle } from "../../components/ui";
 import { useParty } from "../../state/queries";
 import { useWorkspace } from "../../state/workspace";
 import { PartyLedger } from "../../features/payments/PartyLedger";
@@ -107,14 +107,14 @@ function PartyView({ party }: { party: Party }) {
 
 function balanceRows(b: PartyBalanceSet, party: Party) {
   return [
-    ...(party.roles.includes("buyer") ? [{ label: "To collect from this buyer", value: <Amount paise={b.buyer_receivable_paise} /> }] : []),
+    ...(party.roles.includes("buyer") ? [{ label: "To collect from this buyer", value: <BalanceAmount paise={b.buyer_receivable_paise} negativeLabel="you owe this buyer" /> }] : []),
     ...(party.roles.includes("farmer")
       ? [
-          { label: "Owed to this farmer", value: <Amount paise={b.farmer_payable_paise} /> },
-          { label: "Advance given to this farmer", value: <Amount paise={b.farmer_advance_paise} /> },
+          { label: "Owed to this farmer", value: <BalanceAmount paise={b.farmer_payable_paise} negativeLabel="farmer owes you" /> },
+          { label: "Advance given to this farmer", value: <BalanceAmount paise={b.farmer_advance_paise} negativeLabel="repaid beyond the advance" /> },
         ]
       : []),
-    { label: "Credit held for this party", value: <Amount paise={b.party_credit_paise} /> },
+    { label: "Credit held for this party", value: <BalanceAmount paise={b.party_credit_paise} negativeLabel="party owes you" /> },
   ];
 }
 
