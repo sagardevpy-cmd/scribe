@@ -52,7 +52,7 @@ async def ready(request: Request, engine: EngineDep) -> JSONResponse:
 
 @router.get("/config")
 async def config(settings: SettingsDep) -> dict[str, Any]:
-    provider = settings.effective_sms_provider
+    provider = settings.effective_sms_provider if settings.phone_otp_enabled else None
     labels = {
         "twilio": "SMS via Twilio Verify",
         "log": "Development codes are written to the server log (no real SMS is sent)",

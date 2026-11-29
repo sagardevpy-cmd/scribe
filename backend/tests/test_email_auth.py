@@ -222,7 +222,9 @@ async def test_otp_routes_404_and_config_reports_password(client: ApiClient) -> 
     r = await client.post("/api/auth/otp/verify", {"challenge_id": "x", "code": "123456"}, ws=False)
     assert r.status_code == 404
     assert superuser_sql("SELECT count(*) FROM otp_challenge") == [(0,)]
-    assert (await client.get("/api/config")).json()["auth"] == {"methods": ["password"]}
+    cfg = (await client.get("/api/config")).json()
+    assert cfg["auth"] == {"methods": ["password"]}
+    assert cfg["providers"]["sms"]["configured"] is False and cfg["providers"]["sms"]["provider"] is None
 
 
 async def test_otp_routes_work_with_flag_on(
