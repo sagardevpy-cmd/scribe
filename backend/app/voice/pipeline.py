@@ -40,6 +40,7 @@ from app.voice.ports import ProviderError, TurnInput
 from app.voice.replies import (
     NEUTRAL_QUESTION,
     allowed_numbers,
+    claims_save,
     describe_proposal,
     execution_result,
     guard_question,
@@ -870,9 +871,13 @@ class _Turn:
             lead = " ".join(t for t in (recorded_text(recorded), notes_text) if t)
             if lead:
                 merged["question"] = f"{lead} {merged['question']}"
-            if interp.get("model_reply"):
+            model_reply = interp.get("model_reply")
+            # Entries are still waiting for details. The model's own wording is used only when it is itself asking
+            # (ask_clarification) and does not claim anything was saved; otherwise the server's question is shown,
+            # so a reply can never say an open entry was recorded.
+            if model_reply and interp.get("clarifications") and not claims_save(model_reply):
                 merged["server_question"] = merged["question"]
-                merged["question"] = interp["model_reply"]
+                merged["question"] = model_reply
             return await self._finish_clarification(src, merged, interp)
         if not real_drafts and not notes and interp.get("model_reply"):
             text = interp["model_reply"]

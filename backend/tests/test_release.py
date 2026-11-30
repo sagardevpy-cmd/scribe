@@ -202,3 +202,17 @@ def test_empty_env_values_keep_defaults_and_waba_alias(monkeypatch: pytest.Monke
     s = Settings()
     assert s.gemini_model and s.whatsapp_graph_version
     assert s.whatsapp_waba_id == "123456"
+
+
+async def test_secondary_deployment_redirects_to_the_canonical_url(app_factory: Callable[..., Any]) -> None:
+    """D43: the old service forwards visitors to the primary one; its own health check still answers locally."""
+    import httpx
+
+    app = app_factory(canonical_url="https://primary.example.com/")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://old.example.com") as c:
+        page = await c.get("/w/abc/assistant?x=1")
+        assert page.status_code == 308
+        assert page.headers["location"] == "https://primary.example.com/w/abc/assistant?x=1"
+        api = await c.post("/api/messages/text", json={})
+        assert api.status_code == 308
+        assert (await c.get("/api/health")).status_code == 200
