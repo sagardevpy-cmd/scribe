@@ -69,6 +69,8 @@ class Settings(BaseSettings):
     gemini_timeout_seconds: float = Field(default=60.0, gt=0)
     ffmpeg_path: str = ""
     voice_auto_record: bool = True
+    # Set on a secondary deployment (D43) to send every visitor to the primary service, e.g. https://x.onrender.com
+    canonical_url: str = ""
     # D39: master switch for the WhatsApp channel; credentials alone never turn it on.
     whatsapp_enabled: bool = False
     whatsapp_access_token: SecretStr = SecretStr("")

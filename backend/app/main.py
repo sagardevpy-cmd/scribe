@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 
 from app.artifacts import build_artifact_store
 from app.config import Settings, get_settings
@@ -88,6 +88,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     install_error_handlers(app)
     app.add_middleware(CsrfMiddleware, settings=settings)
+    canonical = settings.canonical_url.rstrip("/")
+    if canonical:
+
+        @app.middleware("http")
+        async def to_canonical(request: Request, call_next):  # type: ignore[no-untyped-def]
+            # A secondary deployment only forwards visitors; /api/health stays local for the platform health check.
+            if request.url.path == "/api/health":
+                return await call_next(request)
+            target = canonical + request.url.path + (f"?{request.url.query}" if request.url.query else "")
+            return RedirectResponse(target, status_code=308)
+
     for module in (platform, auth, workspaces, business, money):
         app.include_router(module.router)
     for module in (s4_dayclose, s4_notifications, s4_team, s4_whatsapp):

@@ -320,3 +320,31 @@ async def test_answer_that_patches_and_reproposes_records_one_sale(trader: ApiCl
         (ws,),
     )[0][0]
     assert open_sales == 0
+
+
+async def test_reply_claiming_an_open_entry_was_saved_shows_the_server_question(client_factory: Any, app: Any) -> None:
+    """Production case: lots blocked for labour/transport amounts, but the model wrote that the arrivals were
+    recorded. The open entries must surface the server's question, never the false claim."""
+    c = client_factory()
+    await c.login("+919812340078")
+    await c.create_workspace(
+        "Per Lot Charges",
+        charges={
+            **CHARGES,
+            "labour": {"basis": "flat_per_lot", "payer": "farmer", "rate_rupees": None, "unit": None},
+            "transport": {"basis": "per_lot_confirmed", "payer": "buyer"},
+        },
+    )
+
+    async def claims(turn: Any, tools: Any) -> str:
+        await tools.propose_party(display_name="Ganesh", role="farmer")
+        await tools.propose_arrival(farmer_query="Ganesh", crop="tamatar", quantity="50", unit="crate")
+        return "गणेश के लिए 50 क्रेट टमाटर की आवक दर्ज कर ली गई है।"
+
+    receipt = await send_text(c, "Ganesh 50 crate tamatar laya", "req-claim-open-1")
+    await drain(app, fakes(interpreter=FakeInterpreter(claims, model_reply=True)))
+    st = await status(c, receipt)
+    question = (st.get("clarification") or {}).get("question", "")
+    assert st["stage"] == "clarification", st
+    assert "दर्ज कर ली गई" not in question, question
+    assert receipts(c.ws, "lot_intake") == 0
