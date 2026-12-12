@@ -139,7 +139,7 @@ function FieldShell({ id, label, hint, error, optional, children }: FieldShellPr
 }
 
 const INPUT_CLASSES =
-  "block w-full min-h-12 rounded-control border bg-white px-3.5 py-2 text-base text-stone-900 shadow-card transition-[border-color,box-shadow,background-color] duration-150 placeholder:text-stone-500 hover:border-stone-500 focus-visible:border-brand-600 focus-visible:shadow-[0_0_0_4px_rgb(34_151_122_/_0.15)] aria-[invalid=true]:border-red-700 aria-[invalid=true]:bg-red-50/40 disabled:bg-stone-100 disabled:text-stone-600";
+  "block w-full min-h-12 rounded-control border bg-white px-3.5 py-2 text-base text-stone-900 shadow-card transition-[border-color,box-shadow,background-color] duration-150 placeholder:text-stone-500 hover:border-stone-500 focus-visible:border-brand-600 focus-visible:shadow-[0_0_0_4px_rgb(67_82_192_/_0.18)] aria-[invalid=true]:border-red-700 aria-[invalid=true]:bg-red-50/40 disabled:bg-stone-100 disabled:text-stone-600";
 
 interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "id"> {
   label: ReactNode;
