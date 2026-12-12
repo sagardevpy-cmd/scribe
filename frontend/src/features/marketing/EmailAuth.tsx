@@ -14,7 +14,12 @@ import { useSiteLang } from "./useSiteLang";
 
 const INLINE_LINK = "font-semibold underline underline-offset-4";
 
-type Fields = { name?: string; email?: string; password?: string; confirm?: string };
+type Fields = {
+  name?: string;
+  email?: string;
+  password?: string;
+  confirm?: string;
+};
 type Vars = { email: string; password: string; name: string };
 
 export function EmailAuth({ mode }: { mode: "login" | "signup" }) {
@@ -35,7 +40,13 @@ export function EmailAuth({ mode }: { mode: "login" | "signup" }) {
 
   const submit = useMutation({
     mutationFn: (v: Vars): Promise<Me> =>
-      signup ? api.signup({ email: v.email, password: v.password, ...(v.name ? { display_name: v.name } : {}) }) : api.login(v.email, v.password),
+      signup
+        ? api.signup({
+            email: v.email,
+            password: v.password,
+            ...(v.name ? { display_name: v.name } : {}),
+          })
+        : api.login(v.email, v.password),
     onSuccess: async (me) => {
       const target = returnTo.take();
       queryClient.clear();
@@ -99,7 +110,12 @@ export function EmailAuth({ mode }: { mode: "login" | "signup" }) {
     }
   }
 
-  const pwLabels = { showText: a.show, hideText: a.hide, showLabel: a.showPasswordLabel, hideLabel: a.hidePasswordLabel };
+  const pwLabels = {
+    showText: a.show,
+    hideText: a.hide,
+    showLabel: a.showPasswordLabel,
+    hideLabel: a.hidePasswordLabel,
+  };
 
   return (
     <AuthShell
@@ -110,15 +126,7 @@ export function EmailAuth({ mode }: { mode: "login" | "signup" }) {
     >
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4" aria-label={signup ? a.signupTitle : a.loginTitle}>
         {signup ? (
-          <TextField
-            id="name"
-            label={a.name}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            autoComplete="name"
-            maxLength={80}
-            error={errors.name}
-          />
+          <TextField id="name" label={a.name} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={80} error={errors.name} />
         ) : null}
         <TextField
           ref={emailRef}

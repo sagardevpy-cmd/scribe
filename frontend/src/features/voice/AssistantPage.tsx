@@ -16,6 +16,7 @@ import { VoiceExamples } from "./VoiceExamples";
 import { ConversationTimeline } from "./ConversationTimeline";
 import { CAPTURE_ERROR_MESSAGES, classifyDuration, formatElapsed, HARD_CAP_MS, PROCESSABLE_MS } from "./mime";
 import { useRecorder, type Recording } from "./useRecorder";
+import "./voice.css";
 
 export const GOLDEN_SENTENCE = "Ramesh ka tamatar, barah crate, teen sau chalees, Salim bhai, udhaar";
 
@@ -195,11 +196,29 @@ export function AssistantPage() {
         </Alert>
       ) : null}
 
-      <Card labelledBy="record-title" className="border-2 border-brand-700">
-        <h2 id="record-title" className="text-lg font-bold">
-          Record a voice note
-        </h2>
-        <p className="text-sm text-stone-700">Up to 30 seconds. Example: “{GOLDEN_SENTENCE}”.</p>
+      <section
+        aria-labelledby="record-title"
+        className="relative isolate overflow-hidden rounded-card bg-brand-hero p-4 text-white shadow-raised sm:p-6"
+        data-recording={isRecording || undefined}
+      >
+        <div className="bg-mandi-pattern pointer-events-none absolute inset-0 -z-10 opacity-70" aria-hidden="true" />
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2 id="record-title" className="text-lg font-bold sm:text-xl">
+              Record a voice note
+            </h2>
+            <p className="text-sm text-white/85">Up to 30 seconds. Example: “{GOLDEN_SENTENCE}”.</p>
+          </div>
+          <span
+            aria-hidden="true"
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold tracking-wide uppercase ring-1 transition-colors ${
+              isRecording ? "bg-red-600 text-white ring-white/30" : recording ? "bg-haldi-400 text-stone-900 ring-black/5" : "bg-white/10 text-white ring-white/25"
+            }`}
+          >
+            <span className={`size-2 rounded-full ${isRecording ? "ts-blink bg-white" : recording ? "bg-stone-900" : "bg-emerald-300"}`} />
+            {isRecording ? "Listening" : isRequesting ? "Starting" : recording ? "Ready to send" : "Ready"}
+          </span>
+        </div>
 
         {st.status === "error" ? (
           <div className="mt-3">
@@ -210,31 +229,61 @@ export function AssistantPage() {
         ) : null}
 
         {!recording ? (
-          <div className="mt-4 flex flex-col items-center gap-3">
-            <button
-              type="button"
-              onClick={() => (isRecording ? recorder.stop() : void recorder.start())}
-              disabled={isRequesting || !recorder.supported}
-              aria-pressed={isRecording}
-              className={`flex size-36 flex-col items-center justify-center rounded-full text-lg font-bold text-white shadow-lg focus-visible:outline-4 disabled:bg-stone-400 ${
-                isRecording ? "animate-pulse bg-red-700 hover:bg-red-800" : "bg-brand-800 hover:bg-brand-900"
-              }`}
-              data-testid="record-toggle"
-            >
-              <svg viewBox="0 0 24 24" className="size-10" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                {isRecording ? <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" /> : <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" />}
-              </svg>
-              {isRecording ? "Tap to stop" : isRequesting ? "Starting…" : "Tap to record"}
-            </button>
-            <p className="tabular text-2xl font-bold" data-testid="record-elapsed">
+          <div className="mt-5 flex flex-col items-center gap-3">
+            <div className="relative flex size-44 items-center justify-center">
+              {isRecording ? (
+                <>
+                  <span className="animate-mic-pulse absolute inset-4 rounded-full bg-red-400/50" aria-hidden="true" />
+                  <span className="animate-mic-pulse absolute inset-4 rounded-full bg-red-300/40" style={{ animationDelay: "0.55s" }} aria-hidden="true" />
+                  <span className="animate-mic-pulse absolute inset-4 rounded-full bg-white/25" style={{ animationDelay: "1.1s" }} aria-hidden="true" />
+                </>
+              ) : (
+                <>
+                  <span className="ts-breathe absolute inset-0 rounded-full bg-white/10" aria-hidden="true" />
+                  <span className="absolute inset-2 rounded-full ring-1 ring-white/20" aria-hidden="true" />
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => (isRecording ? recorder.stop() : void recorder.start())}
+                disabled={isRequesting || !recorder.supported}
+                aria-pressed={isRecording}
+                className={`press relative flex size-36 flex-col items-center justify-center gap-1 rounded-full text-base font-bold shadow-float transition-colors duration-200 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-haldi-400 disabled:bg-stone-300 disabled:text-stone-700 ${
+                  isRecording ? "bg-red-700 text-white hover:bg-red-800" : "bg-white text-brand-800 hover:bg-brand-50"
+                }`}
+                data-testid="record-toggle"
+              >
+                <span
+                  className={`flex size-14 items-center justify-center rounded-full ${isRecording ? "bg-white/15" : "bg-gradient-to-br from-brand-600 to-brand-800 text-white shadow-brand"}`}
+                  aria-hidden="true"
+                >
+                  <svg viewBox="0 0 24 24" className="size-8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                    {isRecording ? <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" /> : <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" />}
+                  </svg>
+                </span>
+                {isRecording ? "Tap to stop" : isRequesting ? "Starting…" : "Tap to record"}
+              </button>
+            </div>
+            <div className={`ts-wave ${isRecording ? "text-white" : "text-white/40"}`} data-live={isRecording} aria-hidden="true">
+              {Array.from({ length: 21 }, (_, i) => (
+                <span key={i} style={{ animationDelay: `${(i * 97) % 700}ms` }} />
+              ))}
+            </div>
+            <p className="tabular text-3xl font-bold tracking-tight" data-testid="record-elapsed">
               {formatElapsed(recorder.elapsed)}{" "}
-              <span className="text-base font-normal text-stone-600">
+              <span className="text-base font-medium text-white/80">
                 <span aria-hidden="true">/ 0:30</span>
                 <span className="sr-only">of 30 seconds</span>
               </span>
             </p>
+            <div className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-white/15" aria-hidden="true">
+              <div
+                className={`h-full rounded-full transition-[width] duration-200 ease-linear ${overWhileRecording ? "bg-amber-300" : "bg-gradient-to-r from-haldi-400 to-saffron"}`}
+                style={{ width: `${Math.min(100, (recorder.elapsed / PROCESSABLE_MS) * 100)}%` }}
+              />
+            </div>
             {isRecording && !overWhileRecording ? (
-              <p className="text-sm text-stone-700" role="status">
+              <p className="text-sm font-medium text-white/90" role="status">
                 Recording… {Math.ceil(remaining / 1000)} seconds left
               </p>
             ) : null}
@@ -252,7 +301,9 @@ export function AssistantPage() {
               onKeyUp={(e) => onHoldKey(e, false)}
               onContextMenu={(e) => e.preventDefault()}
               disabled={(isRequesting && !holding) || !recorder.supported || (isRecording && !holding)}
-              className="min-h-12 w-full touch-none rounded-xl border-2 border-brand-800 bg-white px-4 font-semibold text-brand-900 select-none hover:bg-brand-50 disabled:border-stone-300 disabled:text-stone-500"
+              className={`mt-1 min-h-12 w-full touch-none rounded-control border-2 px-4 font-semibold select-none transition-colors focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-haldi-400 disabled:border-white/25 disabled:text-white/60 ${
+                holding ? "border-white bg-white text-brand-900" : "border-white/70 bg-white/10 text-white hover:bg-white/20"
+              }`}
               data-testid="hold-to-talk"
             >
               Hold to talk (release to stop)
@@ -262,10 +313,10 @@ export function AssistantPage() {
                 Cancel recording
               </Button>
             ) : null}
-            {!recorder.supported ? <p className="text-sm text-stone-700">Recording is not available in this browser. Type the sale below.</p> : null}
+            {!recorder.supported ? <p className="text-sm text-white/90">Recording is not available in this browser. Type the sale below.</p> : null}
           </div>
         ) : (
-          <div className="mt-4 flex flex-col gap-3" data-testid="recording-ready">
+          <div className="mt-4 flex flex-col gap-3 animate-fade-up" data-testid="recording-ready">
             {tooLong ? (
               <div data-testid="too-long-warning">
                 <Alert tone="warning" title="This note is longer than 30 seconds">
@@ -274,8 +325,15 @@ export function AssistantPage() {
                 </Alert>
               </div>
             ) : null}
-            <p className="font-semibold">Recorded {formatElapsed(recording.durationMs)} — not sent yet</p>
-            {audioUrl ? <audio controls src={audioUrl} className="w-full" aria-label="Play back your recording" /> : null}
+            <div className="flex items-center gap-3 rounded-card bg-white/10 p-3 ring-1 ring-white/20">
+              <span className="animate-pop flex size-10 shrink-0 items-center justify-center rounded-full bg-haldi-400 text-stone-900" aria-hidden="true">
+                <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M5 12.5l4.5 4.5L19 7.5" />
+                </svg>
+              </span>
+              <p className="font-semibold">Recorded {formatElapsed(recording.durationMs)} — not sent yet</p>
+            </div>
+            {audioUrl ? <audio controls src={audioUrl} className="w-full rounded-full" aria-label="Play back your recording" /> : null}
             {upload.isError ? (
               <Alert tone="error" title={intakeErrorMessage(upload.error).title}>
                 {intakeErrorMessage(upload.error).body}
@@ -290,7 +348,7 @@ export function AssistantPage() {
             <Button
               block
               variant={tooLong ? "secondary" : "primary"}
-              className="min-h-14 text-lg"
+              className={`min-h-14 text-lg ${tooLong ? "" : "bg-none! bg-white! text-brand-900! shadow-float hover:bg-brand-50!"}`}
               loading={upload.isPending}
               loadingText="Sending…"
               onClick={() => upload.mutate({ rec: recording, requestId: requestIdFor(recording) })}
@@ -311,7 +369,7 @@ export function AssistantPage() {
             </Button>
           </div>
         )}
-      </Card>
+      </section>
 
       <VoiceExamples highlight={hint} />
 

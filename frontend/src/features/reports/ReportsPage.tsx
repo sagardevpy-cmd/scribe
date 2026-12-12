@@ -59,13 +59,13 @@ function isScalar(v: unknown): boolean {
 function Table({ rows, label }: { rows: Record<string, unknown>[]; label: string }) {
   const columns = Array.from(new Set(rows.flatMap((r) => Object.keys(r)))).filter((k) => !HIDDEN.has(k) && rows.some((r) => isScalar(r[k])));
   return (
-    <div className="-mx-1 overflow-x-auto" tabIndex={0} role="region" aria-label={label}>
+    <div className="focus-ring mt-2 overflow-x-auto rounded-control border border-line bg-white" tabIndex={0} role="region" aria-label={label}>
       <table className="w-full border-collapse text-left text-sm">
         <caption className="sr-only">{label}</caption>
         <thead>
-          <tr className="border-b border-stone-300 text-stone-600">
+          <tr className="border-b border-line bg-surface-muted text-xs tracking-wide text-stone-600 uppercase">
             {columns.map((c) => (
-              <th key={c} scope="col" className="px-1 py-2 font-semibold">
+              <th key={c} scope="col" className="px-3 py-2.5 font-semibold whitespace-nowrap">
                 {humanKey(c)}
               </th>
             ))}
@@ -73,9 +73,9 @@ function Table({ rows, label }: { rows: Record<string, unknown>[]; label: string
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={i} className="border-b border-stone-200 align-top">
+            <tr key={i} className="border-b border-line align-top last:border-b-0 even:bg-surface-muted/60">
               {columns.map((c) => (
-                <td key={c} className="tabular px-1 py-2">
+                <td key={c} className="tabular px-3 py-2.5">
                   {scalar(c, r[c])}
                 </td>
               ))}
@@ -95,35 +95,45 @@ function Section({ data, depth = 0 }: { data: Record<string, unknown>; depth?: n
   return (
     <div className="flex flex-col gap-3">
       {scalars.length ? (
-        <dl className="divide-y divide-stone-200">
+        <dl className="divide-y divide-line">
           {scalars.map(([k, v]) => (
-            <div key={k} className="flex flex-wrap items-baseline justify-between gap-x-4 py-2">
+            <div key={k} className="flex flex-wrap items-baseline justify-between gap-x-4 py-2.5">
               <dt className="text-stone-600">{humanKey(k)}</dt>
-              <dd className="tabular min-w-0 text-right font-semibold break-words">{scalar(k, v)}</dd>
+              <dd className="tabular min-w-0 text-right font-semibold break-words text-stone-900">{scalar(k, v)}</dd>
             </div>
           ))}
         </dl>
       ) : null}
-      {nested.map(([k, v]) => {
-        if (Array.isArray(v)) {
-          const rows = v.filter(isRecord);
-          return (
-            <div key={k}>
-              <Heading className="font-bold">{humanKey(k)}</Heading>
-              {rows.length ? <Table rows={rows} label={humanKey(k)} /> : <p className="text-stone-700">None.</p>}
-            </div>
-          );
-        }
-        if (isRecord(v)) {
-          return (
-            <div key={k} className={depth === 0 ? "rounded-xl border border-stone-200 p-3" : ""}>
-              <Heading className="font-bold">{humanKey(k)}</Heading>
-              <Section data={v} depth={depth + 1} />
-            </div>
-          );
-        }
-        return null;
-      })}
+      {nested.length ? (
+        <div className={depth === 0 ? "grid items-start gap-3 lg:grid-cols-2" : "flex flex-col gap-3"}>
+          {nested.map(([k, v]) => {
+            if (Array.isArray(v)) {
+              const rows = v.filter(isRecord);
+              return (
+                <div key={k}>
+                  <Heading className="flex items-center gap-2 font-bold text-stone-900">
+                    <span aria-hidden="true" className="h-4 w-1 rounded-full bg-gradient-to-b from-brand-500 to-accent-500" />
+                    {humanKey(k)}
+                  </Heading>
+                  {rows.length ? <Table rows={rows} label={humanKey(k)} /> : <p className="mt-1 text-stone-700">None.</p>}
+                </div>
+              );
+            }
+            if (isRecord(v)) {
+              return (
+                <div key={k} className={depth === 0 ? "rounded-card border border-line bg-surface-muted p-3.5 sm:p-4" : "rounded-control bg-white px-3 py-2 ring-1 ring-line ring-inset"}>
+                  <Heading className={depth === 0 ? "flex items-center gap-2 font-bold text-stone-900" : "pt-1 text-sm font-bold tracking-wide text-brand-800 uppercase"}>
+                    {depth === 0 ? <span aria-hidden="true" className="h-4 w-1 rounded-full bg-gradient-to-b from-brand-500 to-accent-500" /> : null}
+                    {humanKey(k)}
+                  </Heading>
+                  <Section data={v} depth={depth + 1} />
+                </div>
+              );
+            }
+            return null;
+          })}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -166,6 +176,7 @@ export function ReportsPage() {
         <h2 id="report-title" className="text-lg font-bold">
           {label} · {formatDate(date)}
         </h2>
+        <div aria-hidden="true" className="mt-3 h-px bg-gradient-to-r from-brand-200 via-line to-transparent" />
         {q.isPending ? <Loading label="Loading report…" /> : q.isError ? <Alert tone="error">{q.error.message}</Alert> : <ReportBody data={q.data} />}
       </Card>
       <Card className="mt-4" labelledBy="export-title">

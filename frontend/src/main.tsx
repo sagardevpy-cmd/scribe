@@ -7,6 +7,11 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { reloadOnceForNewVersion } from "./lib/chunkReload";
+import { startInstallPromptCapture } from "./pwa/installPrompt";
+import { registerServiceWorker } from "./pwa/register";
+
+startInstallPromptCapture();
+registerServiceWorker();
 
 window.addEventListener("vite:preloadError", (event) => {
   if (reloadOnceForNewVersion()) event.preventDefault();

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Logo } from "../../components/Logo";
+import { InstallAppButton } from "../../pwa/InstallAppButton";
 import { useSiteLang } from "./useSiteLang";
 
 const BTN = "inline-flex min-h-11 items-center justify-center rounded-xl px-4 font-semibold transition-colors";
@@ -42,14 +43,17 @@ export function SiteHeader() {
     { href: "/#faq", label: t.nav.faq },
   ];
   return (
-    <header className="sticky top-0 z-30 border-b border-stone-200 bg-white/95 backdrop-blur">
+    <header className="sticky top-0 z-30 glass border-b border-line">
       <div className="mx-auto flex min-h-16 max-w-6xl min-w-0 items-center gap-3 px-4">
         <Wordmark />
         <nav aria-label="Site" className="ml-4 hidden lg:block">
           <ul className="flex items-center gap-1">
             {links.map((l) => (
               <li key={l.href}>
-                <a href={l.href} className="inline-flex min-h-11 items-center rounded-lg px-3 font-medium text-stone-700 hover:bg-stone-100 hover:text-brand-900">
+                <a
+                  href={l.href}
+                  className="inline-flex min-h-11 items-center rounded-lg px-3 font-medium text-stone-700 hover:bg-stone-100 hover:text-brand-900"
+                >
                   {l.label}
                 </a>
               </li>
@@ -61,7 +65,10 @@ export function SiteHeader() {
           <Link to="/login" className={`${BTN} text-brand-900 hover:bg-brand-50`}>
             {t.login}
           </Link>
-          <Link to="/signup" className={`${BTN} bg-brand-800 text-white shadow-sm hover:bg-brand-900`}>
+          <Link
+            to="/signup"
+            className={`${BTN} press bg-gradient-to-b from-brand-600 to-brand-800 text-white shadow-brand hover:from-brand-700 hover:to-brand-900`}
+          >
             {t.startFree}
           </Link>
         </div>
@@ -91,7 +98,11 @@ export function SiteHeader() {
             <ul className="flex flex-col py-2">
               {links.map((l) => (
                 <li key={l.href}>
-                  <a href={l.href} onClick={() => setOpen(false)} className="flex min-h-12 items-center rounded-lg px-2 text-lg font-medium text-stone-800 hover:bg-stone-100">
+                  <a
+                    href={l.href}
+                    onClick={() => setOpen(false)}
+                    className="flex min-h-12 items-center rounded-lg px-2 text-lg font-medium text-stone-800 hover:bg-stone-100"
+                  >
                     {l.label}
                   </a>
                 </li>
@@ -104,6 +115,7 @@ export function SiteHeader() {
             </Link>
             <LangToggle />
           </div>
+          <InstallAppButton variant="button" className="mt-3" />
         </div>
       ) : null}
     </header>

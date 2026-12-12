@@ -12,11 +12,28 @@ import { CLARIFY, FAILED, timelineSteps, useJob, type StepState } from "./jobSta
 const DEVANAGARI = /[\u0900-\u097F]/;
 
 function StepIcon({ state }: { state: StepState }) {
-  if (state === "done") return <span className="flex size-6 items-center justify-center rounded-full bg-brand-800 text-sm font-bold text-white" aria-hidden="true">✓</span>;
-  if (state === "failed") return <span className="flex size-6 items-center justify-center rounded-full bg-red-700 text-sm font-bold text-white" aria-hidden="true">!</span>;
+  if (state === "done")
+    return (
+      <span className="animate-pop relative z-10 flex size-8 items-center justify-center rounded-full bg-gradient-to-br from-brand-600 to-brand-800 text-white shadow-brand" aria-hidden="true">
+        <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5 12.5l4.5 4.5L19 7.5" />
+        </svg>
+      </span>
+    );
+  if (state === "failed")
+    return (
+      <span className="animate-pop relative z-10 flex size-8 items-center justify-center rounded-full bg-red-700 text-sm font-bold text-white" aria-hidden="true">
+        !
+      </span>
+    );
   if (state === "active")
-    return <span className="inline-block size-6 animate-spin rounded-full border-3 border-brand-800 border-t-transparent" aria-hidden="true" />;
-  return <span className="block size-6 rounded-full border-2 border-stone-400" aria-hidden="true" />;
+    return (
+      <span className="relative z-10 flex size-8 items-center justify-center rounded-full bg-white ring-2 ring-brand-100" aria-hidden="true">
+        <span className="animate-mic-pulse absolute inset-0 rounded-full bg-brand-500/30" />
+        <span className="inline-block size-5 animate-spin rounded-full border-3 border-brand-700 border-t-transparent" />
+      </span>
+    );
+  return <span className="relative z-10 block size-8 rounded-full border-2 border-dashed border-line-strong bg-white" aria-hidden="true" />;
 }
 
 const STEP_SR: Record<StepState, string> = { done: "done", active: "in progress", todo: "waiting", failed: "failed" };
@@ -63,18 +80,46 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
   const current = steps.find((s) => s.state === "active" || s.state === "failed") ?? steps[steps.length - 1];
 
   return (
-    <Card labelledBy={`job-${jobId}-title`} className="border-2 border-stone-300">
-      <h3 id={`job-${jobId}-title`} className="text-lg font-bold">
-        {label}
-      </h3>
+    <Card labelledBy={`job-${jobId}-title`} className={`animate-fade-up border-l-4 ${failed ? "border-l-red-700" : terminalNow ? "border-l-brand-700" : "border-l-saffron"}`}>
+      <div className="flex items-start gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-800 ring-1 ring-brand-100" aria-hidden="true">
+          {hasAudio ? (
+            <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4 6h16M4 12h10M4 18h7" />
+            </svg>
+          )}
+        </span>
+        <h3 id={`job-${jobId}-title`} className="min-w-0 self-center text-lg font-bold break-words">
+          {label}
+        </h3>
+      </div>
       <p className="sr-only" aria-live="polite" data-testid="job-status-live">
         {current ? `${current.label}: ${STEP_SR[current.state]}` : ""}
       </p>
-      <ol className="mt-2 flex flex-col gap-2" data-testid="job-timeline" aria-label="Progress">
-        {steps.map((s) => (
-          <li key={s.label} className="flex items-center gap-3" data-state={s.state}>
+      <ol
+        className="mt-4 grid gap-1 rounded-card bg-surface-muted px-1 py-3 ring-1 ring-line"
+        style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}
+        data-testid="job-timeline"
+        aria-label="Progress"
+      >
+        {steps.map((s, i) => (
+          <li key={s.label} className="relative flex flex-col items-center gap-1.5 px-0.5 text-center" data-state={s.state}>
+            {i > 0 ? (
+              <span
+                className={`absolute top-4 right-1/2 h-0.5 w-full -translate-y-1/2 transition-colors duration-500 ${s.state === "todo" ? "bg-line-strong" : s.state === "failed" ? "bg-red-300" : "bg-brand-600"}`}
+                aria-hidden="true"
+              />
+            ) : null}
             <StepIcon state={s.state} />
-            <span className={s.state === "todo" ? "text-stone-600" : "font-semibold"}>
+            <span
+              className={`text-xs leading-tight break-words sm:text-sm ${
+                s.state === "todo" ? "text-stone-600" : s.state === "failed" ? "font-semibold text-red-800" : s.state === "active" ? "font-bold text-brand-900" : "font-semibold text-stone-800"
+              }`}
+            >
               {s.label}
               <span className="sr-only"> ({STEP_SR[s.state]})</span>
             </span>
@@ -95,15 +140,18 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
       ) : null}
 
       {transcript ? (
-        <div className="mt-3 rounded-xl bg-stone-100 p-3" data-testid="job-transcript">
-          <p className="text-sm font-semibold text-stone-700">{hasAudio ? "We heard" : "You wrote"}</p>
+        <div className="mt-3 ml-auto w-fit max-w-[92%] rounded-2xl rounded-br-md bg-brand-50 p-3 ring-1 ring-brand-100" data-testid="job-transcript">
+          <p className="text-sm font-semibold text-brand-900">{hasAudio ? "We heard" : "You wrote"}</p>
           <p className="text-lg break-words">“{transcript}”</p>
         </div>
       ) : null}
 
       {data?.reply && !failed && data.reply.trim() !== (data.clarification?.question ?? "").trim() ? (
-        <div className="mt-3 rounded-xl border border-stone-300 bg-white p-3" data-testid="job-reply">
-          <p className="text-sm font-semibold text-stone-700">TradeScribe</p>
+        <div className="mt-3 w-fit max-w-[92%] rounded-2xl rounded-bl-md border border-line bg-white p-3 shadow-card" data-testid="job-reply">
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-brand-800">
+            <span className="size-2 rounded-full bg-saffron" aria-hidden="true" />
+            TradeScribe
+          </p>
           <p className="text-base leading-relaxed break-words whitespace-pre-line" lang={DEVANAGARI.test(data.reply) ? "hi" : undefined}>
             {data.reply}
           </p>
@@ -205,7 +253,7 @@ function ClarificationBox({
     if (text.trim()) onAnswer(text.trim());
   };
   return (
-    <div className="mt-3 rounded-xl border-2 border-amber-500 bg-amber-50 p-4" data-testid="clarification" role="group" aria-label="Question from the assistant">
+    <div className="mt-3 animate-fade-up rounded-card border-2 border-amber-400 bg-gradient-to-b from-amber-50 to-white p-4 shadow-card" data-testid="clarification" role="group" aria-label="Question from the assistant">
       <p className="text-sm font-bold tracking-wide text-amber-900 uppercase">Needs your answer</p>
       <p className="mt-1 text-xl font-bold break-words whitespace-pre-line text-amber-950" data-testid="clarification-question" lang={/[\u0900-\u097F]/.test(question) ? "hi" : undefined}>
         {question}
@@ -217,9 +265,12 @@ function ClarificationBox({
           mic?.scrollIntoView({ block: "center" });
           mic?.focus();
         }}
-        className="mt-3 inline-flex min-h-12 items-center gap-2 rounded-xl bg-brand-800 px-4 font-semibold text-white hover:bg-brand-900"
+        className="press mt-3 inline-flex min-h-12 items-center gap-2 rounded-control bg-gradient-to-b from-brand-600 to-brand-700 px-4 font-semibold text-white shadow-brand hover:from-brand-700 hover:to-brand-800 focus-visible:outline-4 focus-visible:outline-offset-2"
         data-testid="answer-with-mic"
       >
+        <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+          <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" />
+        </svg>
         Answer with the mic
       </button>
       {newBuyerFirst ? (
@@ -245,7 +296,7 @@ function ClarificationBox({
                 type="button"
                 disabled={busy || !originalText}
                 onClick={() => originalText && onAnswer(originalText, d.ref)}
-                className="flex min-h-12 w-full flex-col items-start rounded-xl border-2 border-stone-300 bg-white px-3 py-2 text-left hover:border-brand-800 disabled:opacity-60"
+                className="flex min-h-12 w-full flex-col items-start press rounded-control border-2 border-line-strong bg-white px-3 py-2 text-left transition-colors hover:border-brand-700 hover:bg-brand-50 disabled:opacity-60"
                 data-testid="clarification-draft-choice"
               >
                 <span className="font-semibold">{d.summary ?? d.kind.replace(/_/g, " ")}</span>
@@ -272,7 +323,7 @@ function ClarificationBox({
                 type="button"
                 disabled={busy}
                 onClick={() => onAnswer(candidateLabel(c))}
-                className="flex min-h-12 w-full flex-col items-start rounded-xl border-2 border-stone-300 bg-white px-3 py-2 text-left hover:border-brand-800 disabled:opacity-60"
+                className="flex min-h-12 w-full flex-col items-start press rounded-control border-2 border-line-strong bg-white px-3 py-2 text-left transition-colors hover:border-brand-700 hover:bg-brand-50 disabled:opacity-60"
                 data-testid="clarification-choice"
               >
                 <span className="font-semibold">{candidateLabel(c)}</span>

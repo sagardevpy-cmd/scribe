@@ -5,6 +5,15 @@ from __future__ import annotations
 SAMPLE_LABEL = "Fictional sample input (not a real recording)"
 
 SAMPLE_UTTERANCES: dict[str, dict[str, str]] = {
+    # Arrivals come first: a new sample business has no lots, and the sales below sell from these lots.
+    "arrival_tomato": {
+        "text": "Aaj Ramesh 40 crate tamatar laaya",
+        "description": "Arrival: Ramesh brings 40 crates of tomato. Try this first.",
+    },
+    "arrival_onion": {
+        "text": "Aaj Suresh 20 bori pyaz laaya",
+        "description": "Arrival: Suresh brings 20 bags of onion.",
+    },
     "golden_sale": {
         "text": "Ramesh ka tamatar, barah crate, teen sau chalees, Salim bhai, udhaar",
         "description": "Credit sale: 12 crates of tomato at ₹340 to Salim bhai.",

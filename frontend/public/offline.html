@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0a523c" />
+    <title>Offline · TradeScribe</title>
+    <link rel="icon" type="image/svg+xml" href="/icons/logo.svg" />
+    <style>
+      :root { color-scheme: light; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; }
+      body {
+        font-family: "Noto Sans Devanagari", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        background: radial-gradient(120% 80% at 85% 100%, rgba(241, 127, 11, 0.18), transparent 60%),
+          linear-gradient(160deg, #126b55 0%, #0a523c 45%, #0a3f33 100%);
+        color: #fff;
+        display: flex; align-items: center; justify-content: center;
+        padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+      }
+      main { width: 100%; max-width: 360px; text-align: center; }
+      .mark { width: 72px; height: 72px; margin: 0 auto 24px; display: block; filter: drop-shadow(0 10px 24px rgba(0,0,0,.3)); }
+      h1 { font-size: 1.5rem; line-height: 1.3; margin: 0 0 8px; font-weight: 700; }
+      p { margin: 0 0 4px; color: rgba(255, 255, 255, 0.88); line-height: 1.55; }
+      .hi { margin-bottom: 28px; }
+      button {
+        min-height: 48px; width: 100%; border: 0; border-radius: 0.75rem; cursor: pointer;
+        background: #fff; color: #0a3f33; font: inherit; font-weight: 600; font-size: 1rem;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+      }
+      button:active { transform: scale(0.98); }
+      button:focus-visible { outline: 3px solid #fcb84d; outline-offset: 3px; }
+      .note { margin-top: 20px; font-size: 0.85rem; color: rgba(255, 255, 255, 0.8); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img class="mark" src="/icons/logo.svg" alt="" width="72" height="72" />
+      <h1>You're offline</h1>
+      <p>TradeScribe needs internet to save your entries safely.</p>
+      <p class="hi" lang="hi">इंटरनेट नहीं है। कनेक्शन आने पर दोबारा कोशिश करें।</p>
+      <button type="button" onclick="location.reload()">Try again · फिर से कोशिश करें</button>
+      <p class="note">Entries you already saved are safe on the server.</p>
+    </main>
+    <script>window.addEventListener("online", function () { location.reload(); });</script>
+  </body>
+</html>

@@ -10,9 +10,10 @@ export function ReceiptView({ receipt }: { receipt: Receipt }) {
   const party = receipt.result.party;
   const lot = receipt.result.lot;
   return (
-    <Card className="border-2 border-brand-700" labelledBy="receipt-title">
-      <div className="flex items-start gap-3">
-        <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-800 text-white" aria-hidden="true">
+    <Card className="animate-fade-up relative overflow-hidden border-brand-600 shadow-raised" labelledBy="receipt-title">
+      <span className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-brand-700 via-brand-500 to-saffron" aria-hidden="true" />
+      <div className="flex items-start gap-3 pt-1">
+        <span className="animate-pop mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-600 to-brand-800 text-white shadow-brand ring-4 ring-brand-50" aria-hidden="true">
           <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
             <path d="M5 12l5 5 9-11" />
           </svg>
@@ -27,7 +28,7 @@ export function ReceiptView({ receipt }: { receipt: Receipt }) {
           </p>
         </div>
       </div>
-      <p className="mt-3 text-lg">{receipt.summary}</p>
+      <p className="mt-3 border-t border-dashed border-line-strong pt-3 text-lg leading-snug font-medium text-stone-900">{receipt.summary}</p>
 
       {party ? (
         <p className="mt-3">
@@ -37,7 +38,7 @@ export function ReceiptView({ receipt }: { receipt: Receipt }) {
         </p>
       ) : null}
       {lot ? (
-        <div className="mt-3 rounded-xl bg-brand-50 p-3">
+        <div className="mt-3 rounded-card bg-brand-50 p-3 ring-1 ring-brand-100">
           <p className="flex flex-wrap items-center gap-2">
             Lot <RefBadge>{lot.short_ref}</RefBadge> · {lot.crop}
           </p>

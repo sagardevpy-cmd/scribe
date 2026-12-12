@@ -8,6 +8,7 @@ import { ROLE_PRESET_LABELS } from "../../lib/format";
 import { Team as InviteAndList } from "../../routes/app/Team";
 import { useWorkspace } from "../../state/workspace";
 import { errorText } from "../dayclose/errors";
+import { Avatar } from "../../components/records/Avatar";
 
 const PRESETS: Exclude<RolePreset, "owner">[] = ["sales", "payments", "trusted"];
 
@@ -24,7 +25,10 @@ export function TeamPage() {
 
 function ManageMembers() {
   const ws = useWorkspace();
-  const members = useQuery({ queryKey: queryKeys.memberships(ws.workspaceId), queryFn: () => api.memberships(ws.workspaceId) });
+  const members = useQuery({
+    queryKey: queryKeys.memberships(ws.workspaceId),
+    queryFn: () => api.memberships(ws.workspaceId),
+  });
   const staff = (members.data?.items ?? []).filter((m) => m.role_preset !== "owner" && m.status === "active");
   const [notice, setNotice] = useState<string | null>(null);
   return (
@@ -65,21 +69,31 @@ function MemberRow({ member, onDone }: { member: MembershipRow; onDone: (message
     onSuccess: async (_d, body) => {
       onDone(body.status === "revoked" ? `Access removed for ${name}.` : `${name} is now ${ROLE_PRESET_LABELS[body.role_preset ?? ""]?.label ?? body.role_preset}.`);
       setConfirming(false);
-      await queryClient.invalidateQueries({ queryKey: queryKeys.memberships(ws.workspaceId) });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.memberships(ws.workspaceId),
+      });
     },
   });
 
   return (
-    <li className="rounded-xl border border-stone-200 p-3" data-testid="member-row">
-      <p className="font-semibold">{name}</p>
-      {member.user.display_name ? <p className="text-sm text-stone-600">{accountLabel(member.user)}</p> : null}
+    <li className="rounded-card border border-line bg-surface-muted p-3.5" data-testid="member-row">
+      <div className="flex items-center gap-3">
+        <Avatar name={name} tone="farmer" size="sm" />
+        <div className="min-w-0 break-words">
+          <p className="font-semibold">{name}</p>
+          {member.user.display_name ? <p className="text-sm text-stone-600">{accountLabel(member.user)}</p> : null}
+        </div>
+      </div>
       <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-end">
         <div className="flex-1">
           <SelectField
             label={`What ${name} can do`}
             value={preset}
             onChange={(e) => setPreset(e.target.value as RolePreset)}
-            options={PRESETS.map((p) => ({ value: p, label: ROLE_PRESET_LABELS[p]!.label }))}
+            options={PRESETS.map((p) => ({
+              value: p,
+              label: ROLE_PRESET_LABELS[p]!.label,
+            }))}
           />
         </div>
         <Button

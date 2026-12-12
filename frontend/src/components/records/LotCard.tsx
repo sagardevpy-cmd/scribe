@@ -7,7 +7,7 @@ export function LotCard({ lot, to }: { lot: Lot; to: string }) {
   return (
     <Link
       to={to}
-      className="flex min-h-16 items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3 shadow-sm hover:border-brand-700"
+      className="group lift press focus-ring flex min-h-16 items-center justify-between gap-3 rounded-card border border-line bg-white px-3.5 py-3 shadow-card transition-colors hover:border-brand-300 sm:px-4"
       data-testid="lot-card"
     >
       <span className="min-w-0">

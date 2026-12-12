@@ -3,8 +3,34 @@
 /*
   TradeScribe design tokens. Shared by the public site and the in-app UI.
   brand  = deep teal-green (primary actions, active nav, positive money)
-  accent = warm amber (highlights, sample notices, attention)
+  accent = warm saffron/amber (highlights, sample notices, attention)
   Neutrals use Tailwind stone; status colours use emerald / amber / red / sky.
+
+  TOKENS (use as Tailwind classes, e.g. bg-surface-muted, shadow-float, rounded-card)
+    colors   brand-50..950, accent-50..900, saffron (=accent-500), haldi-400 / haldi-500 (turmeric yellow)
+             canvas, surface, surface-muted (#fafaf8), surface-sunken (#f1f2ee), line, line-strong, focus
+    shadows  shadow-card, shadow-raised, shadow-float (modals/sheets), shadow-nav,
+             shadow-brand (green glow under primary CTAs), shadow-inset-line
+    radii    rounded-control (0.75rem: buttons/inputs), rounded-card (1rem: cards), rounded-sheet (1.5rem)
+    easing   ease-spring, ease-out-soft     durations: use duration-150/200/300
+
+  UTILITIES / ANIMATIONS (all collapse to no motion under prefers-reduced-motion)
+    animate-fade-up   fade + rise 8px on mount (0.35s). Stagger with style={{animationDelay}} or .stagger-1..4
+    animate-fade-in   plain opacity fade-in (0.25s)
+    animate-pop       scale 0.92 -> 1 pop-in, for success ticks / badges (0.3s spring)
+    animate-mic-pulse expanding ring for recorder; put on an absolutely positioned span behind the mic
+                      (e.g. <span class="absolute inset-0 rounded-full bg-red-500/40 animate-mic-pulse" />)
+    animate-shimmer   legacy opacity pulse (still used)
+    shimmer           gradient sweep skeleton background (use on a block with a size)
+    glass             frosted translucent white surface (sticky headers, nav bars) with blur fallback
+    glass-dark        frosted deep-green surface for dark hero areas
+    bg-brand-hero     rich brand gradient with soft saffron glow (hero cards, Speak CTA)
+    bg-mandi-pattern  subtle dotted texture to layer on brand surfaces
+    text-gradient-brand  green -> saffron gradient text for display headings
+    press             tactile active:scale(0.97) + transition, for any clickable card/link
+    lift              hover lift (-2px + shadow-raised) for clickable cards (desktop pointer only)
+    focus-ring        consistent 3px focus outline for custom controls
+    tabular, pb-safe, pt-safe, scrollbar-none
 */
 @theme {
   --font-sans: "Noto Sans Devanagari", "Noto Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Telugu",
@@ -34,16 +60,89 @@
   --color-accent-800: #8f310e;
   --color-accent-900: #76290f;
 
-  --color-canvas: #f6f7f5;
+  --color-saffron: #f17f0b;
+  --color-haldi-400: #fbbf24;
+  --color-haldi-500: #f59e0b;
+
+  --color-canvas: #f5f6f2;
   --color-surface: #ffffff;
-  --color-line: #e3e5e1;
+  --color-surface-muted: #fafaf8;
+  --color-surface-sunken: #f1f2ee;
+  --color-line: #e4e6e0;
+  --color-line-strong: #d3d6cf;
   --color-focus: #1d4ed8;
 
-  --shadow-card: 0 1px 2px 0 rgb(16 32 28 / 0.05), 0 1px 3px 0 rgb(16 32 28 / 0.07);
-  --shadow-raised: 0 4px 12px -2px rgb(16 32 28 / 0.1), 0 2px 4px -2px rgb(16 32 28 / 0.06);
+  --radius-control: 0.75rem;
+  --radius-card: 1rem;
+  --radius-sheet: 1.5rem;
+
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --shadow-card: 0 1px 2px 0 rgb(16 32 28 / 0.04), 0 1px 3px 0 rgb(16 32 28 / 0.06), 0 0 0 1px rgb(16 32 28 / 0.02);
+  --shadow-raised: 0 8px 20px -6px rgb(16 32 28 / 0.14), 0 3px 6px -3px rgb(16 32 28 / 0.08);
+  --shadow-float: 0 24px 48px -12px rgb(16 32 28 / 0.25), 0 8px 16px -8px rgb(16 32 28 / 0.12);
   --shadow-nav: 0 -1px 0 0 rgb(16 32 28 / 0.06), 0 -4px 16px -6px rgb(16 32 28 / 0.12);
+  --shadow-brand: 0 8px 20px -8px rgb(18 98 82 / 0.55), 0 2px 4px -1px rgb(18 98 82 / 0.25);
+  --shadow-inset-line: inset 0 0 0 1px var(--color-line);
 
   --animate-shimmer: shimmer 1.4s ease-in-out infinite;
+  --animate-fade-up: fade-up 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-fade-in: fade-in 0.25s ease-out both;
+  --animate-pop: pop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  --animate-mic-pulse: mic-pulse 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+
+  @keyframes fade-up {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes pop {
+    from {
+      opacity: 0;
+      transform: scale(0.92);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes mic-pulse {
+    0% {
+      transform: scale(1);
+      opacity: 0.55;
+    }
+    80%,
+    100% {
+      transform: scale(1.7);
+      opacity: 0;
+    }
+  }
+
+  @keyframes shimmer-sweep {
+    from {
+      background-position: 150% 0;
+    }
+    to {
+      background-position: -50% 0;
+    }
+  }
 
   @keyframes shimmer {
     0%,
@@ -64,6 +163,11 @@
 
   body {
     @apply bg-canvas text-stone-900 antialiased;
+    background-image:
+      radial-gradient(60rem 30rem at 100% -10%, rgb(34 151 122 / 0.06), transparent 60%),
+      radial-gradient(40rem 24rem at -10% 0%, rgb(241 127 11 / 0.045), transparent 60%);
+    background-repeat: no-repeat;
+    -webkit-tap-highlight-color: transparent;
     font-family: var(--font-sans);
     font-size: 1rem;
     line-height: 1.5;
@@ -79,6 +183,11 @@
   :focus-visible {
     outline: 3px solid var(--color-focus);
     outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-brand-100);
+    color: var(--color-brand-950);
   }
 
   h1[tabindex="-1"]:focus:not(:focus-visible),
@@ -104,6 +213,18 @@
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+    .animate-mic-pulse {
+      animation: none !important;
+      opacity: 0.35;
+    }
+    .shimmer {
+      animation: none !important;
+    }
+    .press:active,
+    .lift:hover {
+      transform: none !important;
     }
   }
 }
@@ -114,4 +235,107 @@
 
 @utility pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+@utility pt-safe {
+  padding-top: max(0rem, env(safe-area-inset-top));
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility shimmer {
+  background-color: var(--color-stone-200);
+  background-image: linear-gradient(
+    100deg,
+    rgb(255 255 255 / 0) 30%,
+    rgb(255 255 255 / 0.65) 50%,
+    rgb(255 255 255 / 0) 70%
+  );
+  background-size: 200% 100%;
+  background-repeat: no-repeat;
+  animation: shimmer-sweep 1.4s ease-in-out infinite;
+}
+
+@utility glass {
+  background-color: rgb(255 255 255 / 0.94);
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background-color: rgb(255 255 255 / 0.78);
+    -webkit-backdrop-filter: saturate(1.6) blur(14px);
+    backdrop-filter: saturate(1.6) blur(14px);
+  }
+}
+
+@utility glass-dark {
+  background-color: rgb(6 37 32 / 0.92);
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background-color: rgb(6 37 32 / 0.72);
+    -webkit-backdrop-filter: saturate(1.4) blur(14px);
+    backdrop-filter: saturate(1.4) blur(14px);
+  }
+}
+
+@utility bg-brand-hero {
+  background-color: var(--color-brand-800);
+  background-image:
+    radial-gradient(120% 140% at 100% 0%, rgb(251 159 36 / 0.22), transparent 45%),
+    radial-gradient(90% 120% at 0% 100%, rgb(34 151 122 / 0.45), transparent 55%),
+    linear-gradient(135deg, var(--color-brand-700) 0%, var(--color-brand-800) 50%, var(--color-brand-950) 100%);
+}
+
+@utility bg-mandi-pattern {
+  background-image: radial-gradient(rgb(255 255 255 / 0.09) 1px, transparent 1px);
+  background-size: 14px 14px;
+}
+
+@utility text-gradient-brand {
+  background-image: linear-gradient(100deg, var(--color-brand-700), var(--color-brand-600) 45%, var(--color-accent-600));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@utility press {
+  transition-property: transform, background-color, border-color, color, box-shadow;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  &:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+}
+
+@utility lift {
+  transition-property: transform, box-shadow, border-color;
+  transition-duration: 200ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-raised);
+    }
+  }
+}
+
+@utility focus-ring {
+  &:focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+}
+
+@utility stagger-1 {
+  animation-delay: 60ms;
+}
+@utility stagger-2 {
+  animation-delay: 120ms;
+}
+@utility stagger-3 {
+  animation-delay: 180ms;
+}
+@utility stagger-4 {
+  animation-delay: 240ms;
 }

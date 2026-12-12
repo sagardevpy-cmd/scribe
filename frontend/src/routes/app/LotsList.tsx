@@ -21,7 +21,24 @@ function soldShare(lot: Lot): number {
 function businessDay(ts: string): string {
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+}
+
+function CropTile({ crop }: { crop: string }) {
+  const letter = Array.from(crop.trim())[0]?.toUpperCase() ?? "?";
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-accent-50 to-accent-100 text-lg font-bold text-accent-800 ring-1 ring-accent-200 ring-inset"
+    >
+      {letter}
+    </span>
+  );
 }
 
 function LotRow({ lot }: { lot: Lot }) {
@@ -29,9 +46,14 @@ function LotRow({ lot }: { lot: Lot }) {
   const share = soldShare(lot);
   return (
     <li>
-      <Link to={ws.path(`lots/${lot.id}`)} className="block rounded-xl border border-line bg-white px-4 py-3 shadow-card hover:border-brand-300" data-testid="lot-card">
+      <Link
+        to={ws.path(`lots/${lot.id}`)}
+        className="group lift press focus-ring block rounded-card border border-line bg-white px-3.5 py-3 shadow-card transition-colors hover:border-brand-300 sm:px-4"
+        data-testid="lot-card"
+      >
         <span className="flex items-start justify-between gap-3">
-          <span className="min-w-0">
+          <CropTile crop={lot.crop} />
+          <span className="min-w-0 flex-1">
             <span className="flex flex-wrap items-center gap-2">
               <RefBadge>{lot.short_ref}</RefBadge>
               <span className="font-bold text-stone-900">{lot.crop}</span>
@@ -48,8 +70,11 @@ function LotRow({ lot }: { lot: Lot }) {
             <span className="block text-xs text-stone-600">left of {formatQuantity(lot.received_quantity, lot.unit)}</span>
           </span>
         </span>
-        <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-stone-100" aria-hidden="true">
-          <span className="block h-full rounded-full bg-brand-600" style={{ width: `${share}%` }} />
+        <span className="mt-3 flex items-center gap-2" aria-hidden="true">
+          <span className="block h-2 flex-1 overflow-hidden rounded-full bg-surface-sunken">
+            <span className="block h-full rounded-full bg-gradient-to-r from-brand-500 to-brand-700 transition-[width] duration-500 ease-out-soft" style={{ width: `${share}%` }} />
+          </span>
+          <span className="tabular w-16 text-right text-xs font-semibold text-stone-600">{share}% sold</span>
         </span>
       </Link>
     </li>
@@ -105,7 +130,11 @@ export function LotsList() {
           onChange={setFilter}
           options={[
             { value: "open", label: "Selling", count: counts.open },
-            { value: "ready_to_close", label: "Ready to settle", count: counts.ready_to_close },
+            {
+              value: "ready_to_close",
+              label: "Ready to settle",
+              count: counts.ready_to_close,
+            },
             { value: "closed", label: "Closed", count: counts.closed },
             { value: "all", label: "All", count: all.length },
           ]}
@@ -125,7 +154,7 @@ export function LotsList() {
             </EmptyState>
           )
         ) : (
-          <ul className="flex flex-col gap-2">
+          <ul className="grid gap-2.5 lg:grid-cols-2">
             {items.map((lot) => (
               <LotRow key={lot.id} lot={lot} />
             ))}

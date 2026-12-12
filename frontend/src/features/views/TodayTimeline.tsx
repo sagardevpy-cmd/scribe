@@ -12,6 +12,8 @@ const EMPTY_COPY: Record<"arrival" | "sale" | "money", { title: string; say: str
   money: { title: "No money in or out yet.", say: "Salim ne 2000 cash diye", hint: "payment" },
 };
 
+const STAGGER = ["stagger-1", "stagger-2", "stagger-3", "stagger-4"];
+
 const SECTION_HINT: Partial<Record<ActivityGroup, HintKey>> = { arrival: "arrival", sale: "sale", money: "payment", lot: "return" };
 
 /**
@@ -25,11 +27,13 @@ export function TodayTimeline({ data, loading, error, isToday, canSpeak }: { dat
 
   if (!isToday && items.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-stone-300 bg-white px-5 py-8 text-center text-stone-700" data-testid="timeline-empty-past">
+      <div className="rounded-card border border-dashed border-line-strong bg-surface-muted px-5 py-8 text-center text-stone-700" data-testid="timeline-empty-past">
         Nothing was recorded on this day.
       </div>
     );
   }
+
+  const firstEmpty = GROUP_ORDER.find((group) => ALWAYS_SHOWN.includes(group) && !items.some((i) => i.group === group));
 
   return (
     <ol className="flex flex-col gap-5" aria-label="The day, in order" data-testid="day-timeline">
@@ -44,8 +48,8 @@ export function TodayTimeline({ data, loading, error, isToday, canSpeak }: { dat
         const hint = SECTION_HINT[group];
         const id = `story-${group}`;
         return (
-          <li key={group} className="relative" data-testid={`story-${group}`}>
-            <section aria-labelledby={id} className="rounded-xl border border-line bg-white p-3 shadow-card sm:p-4">
+          <li key={group} className={`animate-fade-up relative ${STAGGER[Math.min(index, 3)]}`} data-testid={`story-${group}`}>
+            <section aria-labelledby={id} className="rounded-card border border-line bg-white p-3 shadow-card sm:p-4">
               <SectionTitle
                 id={id}
                 title={`${index + 1}. ${meta.title}`}
@@ -55,7 +59,7 @@ export function TodayTimeline({ data, loading, error, isToday, canSpeak }: { dat
               />
               {groupItems.length === 0 ? (
                 canSpeak ? (
-                  <VoiceEmpty icon={meta.icon} {...EMPTY_COPY[group as "arrival" | "sale" | "money"]} />
+                  <VoiceEmpty icon={meta.icon} {...EMPTY_COPY[group as "arrival" | "sale" | "money"]} showSpeak={group === firstEmpty} />
                 ) : (
                   <p className="px-2 py-3 text-stone-600">{EMPTY_COPY[group as "arrival" | "sale" | "money"].title}</p>
                 )

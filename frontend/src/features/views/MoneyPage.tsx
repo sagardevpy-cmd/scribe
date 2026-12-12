@@ -50,7 +50,15 @@ export function MoneyPage() {
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3" data-testid="money-totals">
         <StatTile label="Collected" icon="arrowDown" tone="success" loading={loading} value={<Amount paise={t?.collections_paise ?? "0"} size="lg" />} sub="From buyers" testId="money-total-in" />
-        <StatTile label="Paid out" icon="arrowUp" tone="warning" loading={loading} value={<Amount paise={t ? moneyOutPaise(t) : "0"} size="lg" />} sub="Payouts, advances and costs" testId="money-total-out" />
+        <StatTile
+          label="Paid out"
+          icon="arrowUp"
+          tone="warning"
+          loading={loading}
+          value={<Amount paise={t ? moneyOutPaise(t) : "0"} size="lg" />}
+          sub="Payouts, advances and costs"
+          testId="money-total-out"
+        />
         <StatTile label="Paid to farmers" icon="users" tone="neutral" loading={loading} value={<Amount paise={t?.payouts_paise ?? "0"} size="lg" />} testId="money-total-payouts" />
         <StatTile label="Advances given" icon="wallet" tone="accent" loading={loading} value={<Amount paise={t?.advances_paise ?? "0"} size="lg" />} testId="money-total-advances" />
         <StatTile label="Labour and transport" icon="truck" tone="neutral" loading={loading} value={<Amount paise={t?.costs_paise ?? "0"} size="lg" />} testId="money-total-costs" />
@@ -78,7 +86,10 @@ export function MoneyPage() {
           label="Show"
           value={filter}
           onChange={setFilter}
-          options={FILTERS.map((f) => ({ ...f, count: f.value === "all" ? all.length : all.filter((i) => i.kind === f.value).length }))}
+          options={FILTERS.map((f) => ({
+            ...f,
+            count: f.value === "all" ? all.length : all.filter((i) => i.kind === f.value).length,
+          }))}
         />
       </div>
 
@@ -97,10 +108,10 @@ export function MoneyPage() {
               Or: “Ramesh ko 5000 advance diya”, “Ramesh ka lot settle karo”.
             </VoiceEmpty>
           ) : (
-            <div className="rounded-xl border border-dashed border-stone-300 bg-white px-5 py-8 text-center text-stone-700">Nothing here for this day.</div>
+            <div className="rounded-card border border-dashed border-line-strong bg-surface-muted px-5 py-8 text-center text-stone-700">Nothing here for this day.</div>
           )
         ) : (
-          <ul className="flex flex-col divide-y divide-line rounded-xl border border-line bg-white px-1 shadow-card" data-testid="money-list">
+          <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-card border border-line bg-white px-1 shadow-card animate-fade-up" data-testid="money-list">
             {items.map((item) => (
               <ActivityLine key={item.id} item={item} />
             ))}

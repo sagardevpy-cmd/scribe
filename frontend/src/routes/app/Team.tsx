@@ -6,6 +6,7 @@ import { Alert, Button, Card, ChoiceGroup, Loading, PageTitle, TextField } from 
 import { formatDateTime, ROLE_PRESET_LABELS } from "../../lib/format";
 import { isEmail, normaliseEmail } from "../../lib/email";
 import { useWorkspace } from "../../state/workspace";
+import { Avatar } from "../../components/records/Avatar";
 
 const PRESETS: Exclude<RolePreset, "owner">[] = ["sales", "payments", "trusted"];
 
@@ -20,7 +21,9 @@ export function Team() {
     return (
       <>
         <PageTitle>Team</PageTitle>
-        <Alert tone="info" live={false}>Only the owner can manage the team.</Alert>
+        <Alert tone="info" live={false}>
+          Only the owner can manage the team.
+        </Alert>
       </>
     );
   }
@@ -30,7 +33,10 @@ export function Team() {
 function TeamManager() {
   const ws = useWorkspace();
   const queryClient = useQueryClient();
-  const members = useQuery({ queryKey: queryKeys.memberships(ws.workspaceId), queryFn: () => api.memberships(ws.workspaceId) });
+  const members = useQuery({
+    queryKey: queryKeys.memberships(ws.workspaceId),
+    queryFn: () => api.memberships(ws.workspaceId),
+  });
   const [email, setEmail] = useState("");
   const [preset, setPreset] = useState<Exclude<RolePreset, "owner"> | "">("");
   const [errors, setErrors] = useState<{ email?: string; preset?: string }>({});
@@ -44,7 +50,9 @@ function TeamManager() {
       setCopied(false);
       setEmail("");
       setPreset("");
-      await queryClient.invalidateQueries({ queryKey: queryKeys.memberships(ws.workspaceId) });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.memberships(ws.workspaceId),
+      });
     },
   });
 
@@ -66,21 +74,26 @@ function TeamManager() {
     <>
       <PageTitle>Team</PageTitle>
       <Card labelledBy="members-title">
-        <h2 id="members-title" className="text-lg font-bold">People with access</h2>
+        <h2 id="members-title" className="text-lg font-bold">
+          People with access
+        </h2>
         {members.isPending ? (
           <Loading />
         ) : members.isError ? (
           <Alert tone="error">{members.error.message}</Alert>
         ) : (
-          <ul className="divide-y divide-stone-200">
+          <ul className="mt-1 divide-y divide-line">
             {members.data.items.map((m) => (
-              <li key={m.membership_id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
-                <span>
+              <li key={m.membership_id} className="flex items-center justify-between gap-3 py-3">
+                <Avatar name={m.user.display_name ?? accountLabel(m.user)} tone={m.status === "revoked" ? "neutral" : "farmer"} size="sm" />
+                <span className="min-w-0 flex-1 break-words">
                   <span className="font-semibold">{m.user.display_name ?? accountLabel(m.user)}</span>
                   {m.user.display_name ? <span className="block text-sm text-stone-600">{accountLabel(m.user)}</span> : null}
                 </span>
-                <span className="text-right text-sm">
-                  <span className="font-semibold">{ROLE_PRESET_LABELS[m.role_preset]?.label ?? m.role_preset}</span>
+                <span className="shrink-0 text-right text-sm">
+                  <span className="inline-flex rounded-full bg-brand-50 px-2.5 py-0.5 font-semibold text-brand-800 ring-1 ring-brand-200 ring-inset">
+                    {ROLE_PRESET_LABELS[m.role_preset]?.label ?? m.role_preset}
+                  </span>
                   {m.status === "revoked" ? <span className="block text-red-800">Access removed</span> : null}
                 </span>
               </li>
@@ -90,7 +103,9 @@ function TeamManager() {
       </Card>
 
       <Card className="mt-4" labelledBy="invite-title">
-        <h2 id="invite-title" className="text-lg font-bold">Invite a munim</h2>
+        <h2 id="invite-title" className="text-lg font-bold">
+          Invite a munim
+        </h2>
         <p className="text-stone-700">They log in with their own email and password. Only someone signed in with that email address can accept the invitation.</p>
         {ws.isSample ? (
           <div className="mt-3">
@@ -99,41 +114,44 @@ function TeamManager() {
             </Alert>
           </div>
         ) : (
-        <form onSubmit={submit} noValidate className="mt-3 flex flex-col gap-4">
-          <TextField
-            id="invite-email"
-            label="Their email address"
-            type="email"
-            inputMode="email"
-            autoCapitalize="none"
-            spellCheck={false}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            error={errors.email}
-            autoComplete="off"
-            placeholder="name@example.com"
-          />
-          <ChoiceGroup
-            id="invite-preset"
-            name="invite-preset"
-            legend="What can they do?"
-            value={preset}
-            onChange={setPreset}
-            error={errors.preset}
-            options={PRESETS.map((p) => ({ value: p, label: ROLE_PRESET_LABELS[p]!.label, description: ROLE_PRESET_LABELS[p]!.description }))}
-          />
-          {create.error ? <Alert tone="error">{create.error.message}</Alert> : null}
-          <Button type="submit" loading={create.isPending} loadingText="Creating invitation…" block>
-            Create invitation link
-          </Button>
-        </form>
+          <form onSubmit={submit} noValidate className="mt-3 flex flex-col gap-4">
+            <TextField
+              id="invite-email"
+              label="Their email address"
+              type="email"
+              inputMode="email"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              error={errors.email}
+              autoComplete="off"
+              placeholder="name@example.com"
+            />
+            <ChoiceGroup
+              id="invite-preset"
+              name="invite-preset"
+              legend="What can they do?"
+              value={preset}
+              onChange={setPreset}
+              error={errors.preset}
+              options={PRESETS.map((p) => ({
+                value: p,
+                label: ROLE_PRESET_LABELS[p]!.label,
+                description: ROLE_PRESET_LABELS[p]!.description,
+              }))}
+            />
+            {create.error ? <Alert tone="error">{create.error.message}</Alert> : null}
+            <Button type="submit" loading={create.isPending} loadingText="Creating invitation…" block>
+              Create invitation link
+            </Button>
+          </form>
         )}
         {invite ? (
           <div className="mt-4 flex flex-col gap-3">
             <Alert tone="success" title="Invitation created">
-              Send this link to {invite.email ?? "them"} yourself (for example by email, SMS or WhatsApp). They must sign up or log in
-              with that email address to accept. It is shown only once and expires{" "}
-              {formatDateTime(invite.expires_at)}.
+              Send this link to {invite.email ?? "them"} yourself (for example by email, SMS or WhatsApp). They must sign up or log in with that email address to accept. It is shown only once and
+              expires {formatDateTime(invite.expires_at)}.
             </Alert>
             <TextField id="invite-link" label="Invitation link" value={link} readOnly onFocus={(e) => e.currentTarget.select()} />
             <Button
@@ -147,7 +165,9 @@ function TeamManager() {
             >
               {copied ? "Copied" : "Copy link"}
             </Button>
-            <span className="sr-only" aria-live="polite">{copied ? "Link copied" : ""}</span>
+            <span className="sr-only" aria-live="polite">
+              {copied ? "Link copied" : ""}
+            </span>
           </div>
         ) : null}
       </Card>

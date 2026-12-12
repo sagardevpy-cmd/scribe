@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import { Alert, Amount, PageHeader, SkeletonList, StatTile } from "../../components/ui";
+import { Avatar } from "../../components/records/Avatar";
 import { formatQuantity } from "../../lib/decimal";
 import { formatTime } from "../../lib/format";
 import { absPaise } from "../../lib/money";
@@ -31,28 +32,27 @@ function SaleCard({ sale }: { sale: ActivityItem }) {
   const inner = (
     <>
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+        <Avatar name={buyer?.display_name ?? sale.summary ?? "Sale"} tone={buyer ? "buyer" : "neutral"} size="sm" />
+        <div className="min-w-0 flex-1">
           <p className="font-semibold break-words text-stone-900">{buyer?.display_name ?? sale.summary ?? "Sale"}</p>
-          <p className="text-sm text-stone-600">
-            {[sale.lot ? `Lot ${sale.lot.short_ref}` : null, sale.lot?.crop, farmer ? `from ${farmer.display_name}` : null].filter(Boolean).join(" · ")}
-          </p>
+          <p className="text-sm text-stone-600">{[sale.lot ? `Lot ${sale.lot.short_ref}` : null, sale.lot?.crop, farmer ? `from ${farmer.display_name}` : null].filter(Boolean).join(" · ")}</p>
         </div>
         <div className="shrink-0 text-right">
           <p className="tabular font-bold whitespace-nowrap">{sale.amount_paise ? <Amount paise={absPaise(sale.amount_paise)} size="sm" /> : "—"}</p>
           <p className="text-xs text-stone-600">{sale.fee_only ? "Fee-only" : (modeLabel(sale.mode) ?? "")}</p>
         </div>
       </div>
-      <p className="mt-1 text-sm text-stone-700 tabular">
+      <p className="mt-2 rounded-lg bg-surface-muted px-2.5 py-1.5 text-sm text-stone-700 tabular">
         {formatQuantity(sale.quantity, sale.unit)} at {rateText(sale)} · {formatTime(sale.at)}
         {sale.reversed ? <span className="ml-1 font-semibold text-accent-800">(corrected)</span> : null}
       </p>
     </>
   );
-  const cls = "block rounded-xl border border-line bg-white px-4 py-3 shadow-card";
+  const cls = "block rounded-card border border-line bg-white px-3.5 py-3 shadow-card sm:px-4";
   return (
     <li data-testid="sale-row">
       {to ? (
-        <Link to={to} className={`${cls} hover:border-brand-300`}>
+        <Link to={to} className={`${cls} lift press focus-ring transition-colors hover:border-brand-300`}>
           {inner}
         </Link>
       ) : (
@@ -65,18 +65,32 @@ function SaleCard({ sale }: { sale: ActivityItem }) {
 function SalesTable({ sales }: { sales: ActivityItem[] }) {
   const ws = useWorkspace();
   return (
-    <div className="overflow-hidden rounded-xl border border-line bg-white shadow-card">
+    <div className="overflow-hidden rounded-card border border-line bg-white shadow-card">
       <table className="w-full text-left">
         <caption className="sr-only">Sales for the day</caption>
-        <thead className="bg-stone-50 text-sm text-stone-600">
+        <thead className="border-b border-line bg-surface-muted text-xs tracking-wide text-stone-600 uppercase">
           <tr>
-            <th scope="col" className="px-4 py-2.5 font-semibold">Time</th>
-            <th scope="col" className="px-4 py-2.5 font-semibold">Buyer</th>
-            <th scope="col" className="px-4 py-2.5 font-semibold">Lot</th>
-            <th scope="col" className="px-4 py-2.5 text-right font-semibold">Quantity</th>
-            <th scope="col" className="px-4 py-2.5 text-right font-semibold">Rate</th>
-            <th scope="col" className="px-4 py-2.5 text-right font-semibold">Amount</th>
-            <th scope="col" className="px-4 py-2.5 font-semibold">Mode</th>
+            <th scope="col" className="px-4 py-2.5 font-semibold">
+              Time
+            </th>
+            <th scope="col" className="px-4 py-2.5 font-semibold">
+              Buyer
+            </th>
+            <th scope="col" className="px-4 py-2.5 font-semibold">
+              Lot
+            </th>
+            <th scope="col" className="px-4 py-2.5 text-right font-semibold">
+              Quantity
+            </th>
+            <th scope="col" className="px-4 py-2.5 text-right font-semibold">
+              Rate
+            </th>
+            <th scope="col" className="px-4 py-2.5 text-right font-semibold">
+              Amount
+            </th>
+            <th scope="col" className="px-4 py-2.5 font-semibold">
+              Mode
+            </th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line">
@@ -85,7 +99,7 @@ function SalesTable({ sales }: { sales: ActivityItem[] }) {
             const buyer = buyerOf(s);
             const farmer = farmerOf(s);
             return (
-              <tr key={s.id} className="align-top hover:bg-stone-50" data-testid="sale-row">
+              <tr key={s.id} className="align-top transition-colors odd:bg-white even:bg-surface-muted/60 hover:bg-brand-50/60" data-testid="sale-row">
                 <td className="px-4 py-3 text-sm text-stone-600 tabular">{formatTime(s.at)}</td>
                 <td className="px-4 py-3 font-semibold">
                   {to ? (
@@ -146,7 +160,14 @@ export function SalesPage() {
       </div>
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3" data-testid="sales-totals">
-        <StatTile label="Sales value" icon="cart" loading={activity.isPending} value={<Amount paise={totals?.sales_gross_paise ?? "0"} size="lg" />} sub={`${totals?.sales_count ?? 0} sales`} testId="sales-total-value" />
+        <StatTile
+          label="Sales value"
+          icon="cart"
+          loading={activity.isPending}
+          value={<Amount paise={totals?.sales_gross_paise ?? "0"} size="lg" />}
+          sub={`${totals?.sales_count ?? 0} sales`}
+          testId="sales-total-value"
+        />
         <StatTile
           label="Quantity sold"
           icon="box"
@@ -181,12 +202,12 @@ export function SalesPage() {
           isToday && canSpeak ? (
             <VoiceEmpty icon="cart" title="No sales yet today." say="Ramesh ka tamatar, barah crate, teen sau chalees, Salim bhai, udhaar" hint="sale" />
           ) : (
-            <div className="rounded-xl border border-dashed border-stone-300 bg-white px-5 py-8 text-center text-stone-700">No sales on this day.</div>
+            <div className="rounded-card border border-dashed border-line-strong bg-surface-muted px-5 py-8 text-center text-stone-700">No sales on this day.</div>
           )
         ) : (
           <>
             <p className="sr-only">{sales.length} sales</p>
-            <ul className="flex flex-col gap-2 lg:hidden">
+            <ul className="flex flex-col gap-2.5 lg:hidden">
               {sales.map((s) => (
                 <SaleCard key={s.id} sale={s} />
               ))}

@@ -104,12 +104,12 @@ function Row({ r }: { r: RecordedItem }) {
   const label = `${kind} ${r.receipt_ref ?? ""}`.trim();
   const strike = state.undone ? "line-through text-stone-500" : "";
   return (
-    <tr className="border-b border-stone-200 align-top" data-testid="recorded-row" data-kind={r.kind} data-undone={state.undone || undefined}>
+    <tr className="border-b border-line align-top last:border-b-0 hover:bg-surface-muted" data-testid="recorded-row" data-kind={r.kind} data-undone={state.undone || undefined}>
       <td className={`px-2 py-2 font-semibold ${strike}`}>{kind}</td>
       <td className={`px-2 py-2 ${strike}`}>{partyText(r.party)}</td>
       <td className={`px-2 py-2 ${strike}`}>{itemText(r)}</td>
       <td className={`tabular px-2 py-2 text-right ${strike}`}>{rateText(r)}</td>
-      <td className={`tabular px-2 py-2 text-right font-semibold ${strike}`}>{r.amount_paise ? formatPaise(r.amount_paise.replace(/^-/, "")) : "—"}</td>
+      <td className={`tabular px-2 py-2 text-right text-base font-bold text-stone-900 ${strike}`}>{r.amount_paise ? formatPaise(r.amount_paise.replace(/^-/, "")) : "—"}</td>
       <td className={`px-2 py-2 ${strike}`}>{modeText(r.payment_mode)}</td>
       <td className="px-2 py-2">{r.receipt_ref ? <RefBadge>{r.receipt_ref}</RefBadge> : "—"}</td>
       <td className="px-2 py-2 text-right">
@@ -126,31 +126,36 @@ function CardRow({ r }: { r: RecordedItem }) {
   const label = `${kind} ${r.receipt_ref ?? ""}`.trim();
   const strike = state.undone ? "line-through text-stone-500" : "";
   return (
-    <li className="rounded-xl border border-stone-200 bg-white p-3" data-testid="recorded-card" data-kind={r.kind} data-undone={state.undone || undefined}>
-      <div className="flex items-start justify-between gap-2">
-        <p className={`font-semibold ${strike}`}>
-          {kind}
-          {r.receipt_ref ? (
-            <span className="ml-2">
-              <RefBadge>{r.receipt_ref}</RefBadge>
-            </span>
-          ) : null}
-        </p>
-        <UndoButton state={state} label={label} />
+    <li
+      className={`animate-fade-up relative overflow-hidden rounded-card border bg-white shadow-card ${state.undone ? "border-line opacity-80" : "border-brand-200"}`}
+      data-testid="recorded-card"
+      data-kind={r.kind}
+      data-undone={state.undone || undefined}
+    >
+      <div className={`h-1 ${state.undone ? "bg-stone-300" : "bg-gradient-to-r from-brand-600 via-brand-500 to-saffron"}`} aria-hidden="true" />
+      <div className="p-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className={`text-xs font-bold tracking-wide text-brand-800 uppercase ${strike}`}>{kind}</p>
+            <p className={`text-base font-semibold break-words text-stone-900 ${strike}`}>{partyText(r.party)}</p>
+          </div>
+          <p className={`tabular shrink-0 text-right text-xl font-bold text-stone-900 ${strike}`}>{r.amount_paise ? formatPaise(r.amount_paise.replace(/^-/, "")) : "—"}</p>
+        </div>
+        <div className="my-2 border-t border-dashed border-line-strong" aria-hidden="true" />
+        <dl className={`grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm ${strike}`}>
+          <dt className="text-stone-600">Item</dt>
+          <dd className="min-w-0 break-words">{itemText(r)}</dd>
+          <dt className="text-stone-600">Rate</dt>
+          <dd className="tabular">{rateText(r)}</dd>
+          <dt className="text-stone-600">Mode</dt>
+          <dd>{modeText(r.payment_mode)}</dd>
+        </dl>
+        <div className="mt-2 flex items-center justify-between gap-2">
+          {r.receipt_ref ? <RefBadge>{r.receipt_ref}</RefBadge> : <span />}
+          <UndoButton state={state} label={label} />
+        </div>
+        {state.error ? <p className="mt-1 text-sm font-semibold text-red-800">{state.error}</p> : null}
       </div>
-      <dl className={`mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm ${strike}`}>
-        <dt className="text-stone-600">Party</dt>
-        <dd className="min-w-0 break-words">{partyText(r.party)}</dd>
-        <dt className="text-stone-600">Item</dt>
-        <dd className="min-w-0 break-words">{itemText(r)}</dd>
-        <dt className="text-stone-600">Rate</dt>
-        <dd className="tabular">{rateText(r)}</dd>
-        <dt className="text-stone-600">Amount</dt>
-        <dd className="tabular font-semibold">{r.amount_paise ? formatPaise(r.amount_paise.replace(/^-/, "")) : "—"}</dd>
-        <dt className="text-stone-600">Mode</dt>
-        <dd>{modeText(r.payment_mode)}</dd>
-      </dl>
-      {state.error ? <p className="mt-1 text-sm font-semibold text-red-800">{state.error}</p> : null}
     </li>
   );
 }
@@ -174,20 +179,22 @@ export function RecordedTable({ items }: { items: RecordedItem[] }) {
   const wide = useWide();
   if (!items.length) return null;
   return (
-    <section aria-label="Recorded" className="mt-3" data-testid="recorded">
+    <section aria-label="Recorded" className="mt-4 animate-fade-up rounded-card bg-brand-50/60 p-3 ring-1 ring-brand-100" data-testid="recorded">
       <h4 className="flex items-center gap-2 text-base font-bold text-brand-900">
-        <span className="inline-flex size-6 items-center justify-center rounded-full bg-brand-800 text-sm text-white" aria-hidden="true">
-          ✓
+        <span className="animate-pop inline-flex size-7 items-center justify-center rounded-full bg-gradient-to-br from-brand-600 to-brand-800 text-white shadow-brand" aria-hidden="true">
+          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5 12.5l4.5 4.5L19 7.5" />
+          </svg>
         </span>
         Recorded
       </h4>
       <p className="text-sm text-stone-700">Saved automatically. To fix one, say “galat hai, hata do” or tap Undo; the original stays in the history.</p>
       {wide ? (
-      <div className="mt-2 overflow-x-auto">
+      <div className="mt-2 overflow-x-auto rounded-card border border-line bg-white shadow-card">
         <table className="w-full border-collapse text-left text-sm">
           <caption className="sr-only">Entries recorded from this note</caption>
           <thead>
-            <tr className="border-b border-stone-300 text-stone-600">
+            <tr className="border-b border-line-strong bg-surface-muted text-xs tracking-wide text-stone-600 uppercase">
               <th scope="col" className="px-2 py-2 font-semibold">Type</th>
               <th scope="col" className="px-2 py-2 font-semibold">Party</th>
               <th scope="col" className="px-2 py-2 font-semibold">Item</th>

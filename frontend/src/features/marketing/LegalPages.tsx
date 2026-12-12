@@ -55,42 +55,36 @@ function PrivacyContact() {
 export function PrivacyPage() {
   return (
     <Page title="Privacy" updated="29 November 2026">
-      <p>
-        TradeScribe keeps the books of your business. This page explains, in plain words, what we store and why. It applies to the pilot
-        service.
-      </p>
+      <p>TradeScribe keeps the books of your business. This page explains, in plain words, what we store and why. It applies to the pilot service.</p>
       <Block title="What we collect">
         <ul className="list-disc space-y-2 pl-6">
           <li>
-            Your email address and an optional name, to recognise your account and let you log in. Your password is stored only as a secure
-            one-way hash: we never store or see the password itself. We do not send you marketing email.
+            Your email address and an optional name, to recognise your account and let you log in. Your password is stored only as a secure one-way hash: we
+            never store or see the password itself. We do not send you marketing email.
           </li>
           <li>Your business records: business name, farmers and buyers you add, lots, sales, payments, settlements and statements.</li>
-          <li>
-            Voice notes and typed messages you send to the assistant, kept with the records they produced so you can see what was said.
-          </li>
+          <li>Voice notes and typed messages you send to the assistant, kept with the records they produced so you can see what was said.</li>
           <li>Basic technical logs needed to keep the service secure and working (for example sign-in attempts).</li>
         </ul>
       </Block>
       <Block title="How voice notes are processed">
         <p>
           To turn a voice note into a draft, the audio is sent to <strong>Sarvam AI</strong> for speech-to-text, and the text is sent to{" "}
-          <strong>Google Gemini</strong> to understand what you meant. Their output is only a suggestion: amounts and stock are calculated by
-          TradeScribe, and nothing changes your books until you confirm the preview.
+          <strong>Google Gemini</strong> to understand what you meant. Their output is only a suggestion: amounts and stock are calculated by TradeScribe, and
+          nothing changes your books until you confirm the preview.
         </p>
       </Block>
       <Block title="WhatsApp (coming soon)">
         <p>
-          WhatsApp is not switched on yet; everything works in the website today. If a WhatsApp channel is enabled in future and you choose to
-          link it, messages you send to TradeScribe on WhatsApp would pass through <strong>Meta&apos;s WhatsApp Business Platform</strong>. We
-          will update this page before that happens.
+          WhatsApp is not switched on yet; everything works in the website today. If a WhatsApp channel is enabled in future and you choose to link it, messages
+          you send to TradeScribe on WhatsApp would pass through <strong>Meta&apos;s WhatsApp Business Platform</strong>. We will update this page before that
+          happens.
         </p>
       </Block>
       <Block title="Where it is stored">
         <p>
-          Records are stored in the <strong>United States</strong>: in our database (Neon) and private file storage. The app is hosted on
-          Render once deployed. Each business&apos;s records are kept separate; one business cannot see another&apos;s, and staff see only what
-          their role allows.
+          Records are stored in the <strong>United States</strong>: in our database (Neon) and private file storage. The app is hosted on Render once deployed.
+          Each business&apos;s records are kept separate; one business cannot see another&apos;s, and staff see only what their role allows.
         </p>
       </Block>
       <Block title="What we do not do">
@@ -102,12 +96,11 @@ export function PrivacyPage() {
       </Block>
       <Block title="Your choices">
         <p>
-          You can ask for a copy of your business records (reports and CSV exports are available in the app) or ask us to delete your account.
-          Financial history is kept as an append-only record while your account exists, so corrections are added rather than erased.
+          You can ask for a copy of your business records (reports and CSV exports are available in the app) or ask us to delete your account. Financial history
+          is kept as an append-only record while your account exists, so corrections are added rather than erased.
         </p>
         <p>
-          For privacy questions, a copy of your data or account deletion, <PrivacyContact />. Please do not post personal data in public
-          places.
+          For privacy questions, a copy of your data or account deletion, <PrivacyContact />. Please do not post personal data in public places.
         </p>
         <p>
           General feedback about the product is welcome on our <IssuesLink />.
@@ -123,26 +116,26 @@ export function TermsPage() {
       <p>These short terms apply while TradeScribe is in its pilot. By creating an account you agree to them.</p>
       <Block title="The service">
         <p>
-          TradeScribe helps commission agents, munims and brokers record lots, sales, payments and statements. It is free during the pilot.
-          Features may change as we learn from use.
+          TradeScribe helps commission agents, munims and brokers record lots, sales, payments and statements. It is free during the pilot. Features may change
+          as we learn from use.
         </p>
       </Block>
       <Block title="You stay in control">
         <p>
-          The assistant prepares drafts; you are responsible for checking each preview before you confirm it. Confirmed entries are your
-          business records. TradeScribe does not run auctions, find buyers, verify spoken claims or transfer money.
+          The assistant prepares drafts; you are responsible for checking each preview before you confirm it. Confirmed entries are your business records.
+          TradeScribe does not run auctions, find buyers, verify spoken claims or transfer money.
         </p>
       </Block>
       <Block title="Accounts and staff">
         <p>
-          Keep your password private and do not share your login. Owners decide who joins their business and with which role, and can remove access at any time. Do not
-          enter records for a business you are not authorised to keep books for.
+          Keep your password private and do not share your login. Owners decide who joins their business and with which role, and can remove access at any time.
+          Do not enter records for a business you are not authorised to keep books for.
         </p>
       </Block>
       <Block title="Availability">
         <p>
-          We work to keep the service available and your records safe, but during the pilot it is provided as is, without guarantees. Keep
-          your own copies of important statements using the PDF and CSV downloads.
+          We work to keep the service available and your records safe, but during the pilot it is provided as is, without guarantees. Keep your own copies of
+          important statements using the PDF and CSV downloads.
         </p>
       </Block>
       <Block title="Contact">
@@ -165,8 +158,8 @@ export function ContactPage() {
       </Block>
       <Block title="Forgot your password?">
         <p>
-          We cannot send password-reset emails yet. To get back into your account, <PrivacyContact /> from the email address you signed up
-          with, and we will help you reset it after checking it is you.
+          We cannot send password-reset emails yet. To get back into your account, <PrivacyContact /> from the email address you signed up with, and we will
+          help you reset it after checking it is you.
         </p>
       </Block>
       <Block title="General feedback and ideas">

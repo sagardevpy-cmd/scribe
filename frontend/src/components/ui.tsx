@@ -18,12 +18,12 @@ type Size = "sm" | "md" | "lg";
 
 const VARIANT_CLASSES: Record<Variant, string> = {
   primary:
-    "border border-transparent bg-brand-700 text-white shadow-card hover:bg-brand-800 active:bg-brand-900 disabled:bg-stone-200 disabled:text-stone-600 disabled:shadow-none",
+    "border border-transparent bg-brand-700 bg-linear-to-b from-brand-600 to-brand-700 text-white shadow-brand hover:from-brand-700 hover:to-brand-800 active:from-brand-800 active:to-brand-900 disabled:bg-none disabled:bg-stone-200 disabled:text-stone-600 disabled:shadow-none",
   secondary:
-    "border border-stone-300 bg-white text-brand-800 shadow-card hover:border-brand-600 hover:bg-brand-50 disabled:border-stone-200 disabled:text-stone-500 disabled:shadow-none",
+    "border border-line-strong bg-white text-brand-800 shadow-card hover:border-brand-500 hover:bg-brand-50 active:bg-brand-100 disabled:border-stone-200 disabled:text-stone-500 disabled:shadow-none",
   danger:
-    "border border-red-300 bg-white text-red-800 shadow-card hover:border-red-600 hover:bg-red-50 disabled:border-stone-200 disabled:text-stone-500 disabled:shadow-none",
-  ghost: "border border-transparent bg-transparent text-brand-800 hover:bg-brand-50 disabled:text-stone-500",
+    "border border-red-300 bg-white text-red-800 shadow-card hover:border-red-600 hover:bg-red-50 active:bg-red-100 disabled:border-stone-200 disabled:text-stone-500 disabled:shadow-none",
+  ghost: "border border-transparent bg-transparent text-brand-800 hover:bg-brand-50 active:bg-brand-100 disabled:text-stone-500",
 };
 
 const SIZE_CLASSES: Record<Size, string> = {
@@ -34,7 +34,8 @@ const SIZE_CLASSES: Record<Size, string> = {
 
 function buttonClasses(variant: Variant = "primary", block = false, size: Size = "md"): string {
   return [
-    "inline-flex items-center justify-center gap-2 rounded-lg py-2 font-semibold transition-colors",
+    "inline-flex select-none items-center justify-center gap-2 rounded-control py-2 font-semibold tracking-[0.005em]",
+    "transition-[transform,background-color,border-color,color,box-shadow] duration-150 ease-out-soft active:scale-[0.97] disabled:active:scale-100",
     "disabled:cursor-not-allowed",
     SIZE_CLASSES[size],
     block ? "w-full" : "",
@@ -66,7 +67,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     >
       {loading ? (
         <>
-          <span className="inline-block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true" />
+          <span className="inline-block size-4 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none" aria-hidden="true" />
           {loadingText ?? children}
         </>
       ) : (
@@ -138,7 +139,7 @@ function FieldShell({ id, label, hint, error, optional, children }: FieldShellPr
 }
 
 const INPUT_CLASSES =
-  "block w-full min-h-12 rounded-lg border bg-white px-3 py-2 text-base text-stone-900 shadow-card transition-colors placeholder:text-stone-500 hover:border-stone-500 focus-visible:border-brand-600 aria-[invalid=true]:border-red-700 aria-[invalid=true]:bg-red-50/40 disabled:bg-stone-100 disabled:text-stone-600";
+  "block w-full min-h-12 rounded-control border bg-white px-3.5 py-2 text-base text-stone-900 shadow-card transition-[border-color,box-shadow,background-color] duration-150 placeholder:text-stone-500 hover:border-stone-500 focus-visible:border-brand-600 focus-visible:shadow-[0_0_0_4px_rgb(34_151_122_/_0.15)] aria-[invalid=true]:border-red-700 aria-[invalid=true]:bg-red-50/40 disabled:bg-stone-100 disabled:text-stone-600";
 
 interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "id"> {
   label: ReactNode;
@@ -299,7 +300,7 @@ export function ChoiceGroup<T extends string>({
             <label
               key={o.value}
               htmlFor={optionId}
-              className={`flex min-h-12 cursor-pointer items-start gap-3 rounded-lg border px-3 py-3 transition-colors has-[:focus-visible]:outline has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus ${
+              className={`flex min-h-12 cursor-pointer items-start gap-3 rounded-control border px-3 py-3 transition-[border-color,background-color,transform] duration-150 active:scale-[0.99] has-[:focus-visible]:outline has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus ${
                 isOn
                   ? "border-brand-600 bg-brand-50 shadow-[inset_0_0_0_1px_var(--color-brand-600)]"
                   : error
@@ -359,7 +360,7 @@ export function Alert({ tone = "info", title, children, id, live = true, focusRe
   const role = live ? (tone === "error" ? "alert" : "status") : undefined;
   const icon = TONE_ICON[tone];
   return (
-    <div id={id} ref={focusRef} tabIndex={focusRef ? -1 : undefined} role={role} className={`flex gap-3 rounded-xl border px-4 py-3 ${TONE_CLASSES[tone]}`}>
+    <div id={id} ref={focusRef} tabIndex={focusRef ? -1 : undefined} role={role} className={`flex animate-fade-in gap-3 rounded-card border px-4 py-3 ${TONE_CLASSES[tone]}`}>
       <Icon name={icon.name} className={`mt-0.5 size-5 ${icon.className}`} />
       <div className="min-w-0 flex-1">
         {title ? <p className="font-semibold">{title}</p> : null}
@@ -384,7 +385,7 @@ export function Card({
   padded?: boolean;
 }) {
   return (
-    <As aria-labelledby={labelledBy} className={`rounded-xl border border-line bg-white shadow-card ${padded ? "p-4 sm:p-5" : ""} ${className ?? ""}`}>
+    <As aria-labelledby={labelledBy} className={`rounded-card border border-line bg-white shadow-card ${padded ? "p-4 sm:p-5" : ""} ${className ?? ""}`}>
       {children}
     </As>
   );
@@ -458,15 +459,19 @@ export function BalanceAmount({
 
 export function Loading({ label = "Loading…" }: { label?: string }) {
   return (
-    <div role="status" className="flex items-center gap-3 py-8 text-stone-700">
-      <span className="inline-block size-5 animate-spin rounded-full border-2 border-brand-700 border-t-transparent" aria-hidden="true" />
-      <span>{label}</span>
+    <div role="status" className="flex animate-fade-in items-center justify-center gap-3 py-10 text-stone-700">
+      <span className="relative inline-flex size-9 items-center justify-center" aria-hidden="true">
+        <span className="absolute inset-0 rounded-full border-[3px] border-brand-100" />
+        <span className="absolute inset-0 animate-spin rounded-full border-[3px] border-transparent border-t-brand-600 border-r-brand-600 motion-reduce:animate-none" />
+        <span className="size-2 rounded-full bg-accent-500" />
+      </span>
+      <span className="font-medium">{label}</span>
     </div>
   );
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <span className={`block animate-shimmer rounded-md bg-stone-200 ${className ?? "h-4 w-full"}`} aria-hidden="true" />;
+  return <span className={`block shimmer rounded-md ${className ?? "h-4 w-full"}`} aria-hidden="true" />;
 }
 
 export function SkeletonList({ rows = 3, label = "Loading…" }: { rows?: number; label?: string }) {
@@ -474,7 +479,7 @@ export function SkeletonList({ rows = 3, label = "Loading…" }: { rows?: number
     <div role="status" className="flex flex-col gap-2">
       <span className="sr-only">{label}</span>
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex items-center gap-3 rounded-xl border border-line bg-white px-4 py-3">
+        <div key={i} className="flex items-center gap-3 rounded-card border border-line bg-white px-4 py-3 shadow-card">
           <Skeleton className="size-10 rounded-lg" />
           <div className="flex flex-1 flex-col gap-2">
             <Skeleton className="h-4 w-2/5" />
@@ -510,7 +515,7 @@ const BADGE_TONES: Record<BadgeTone, string> = {
 export function Badge({ tone = "neutral", children, dot = false, testId }: { tone?: BadgeTone; children: ReactNode; dot?: boolean; testId?: string }) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-sm font-semibold whitespace-nowrap ring-1 ring-inset ${BADGE_TONES[tone]}`}
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-sm font-semibold whitespace-nowrap ring-1 ring-inset transition-colors ${BADGE_TONES[tone]}`}
       data-testid={testId}
     >
       {dot ? <span className="size-1.5 rounded-full bg-current" aria-hidden="true" /> : null}
@@ -568,16 +573,16 @@ interface PageHeaderProps {
 
 export function PageHeader({ title, subtitle, actions, eyebrow, back, id }: PageHeaderProps) {
   return (
-    <div className="mb-5 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mb-5 flex animate-fade-up flex-col gap-3 sm:mb-6 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
         {back ? (
-          <Link to={back.to} className="mb-1 inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-stone-600 hover:text-brand-800">
+          <Link to={back.to} className="mb-1 -ml-1 inline-flex min-h-11 items-center gap-1 rounded-md pr-2 pl-1 text-sm font-semibold text-stone-600 transition-colors hover:text-brand-800">
             <Icon name="chevronRight" className="size-4 rotate-180" />
             {back.label}
           </Link>
         ) : null}
-        {eyebrow ? <p className="text-sm font-semibold text-brand-700">{eyebrow}</p> : null}
-        <h1 id={id} className="text-2xl font-bold tracking-tight text-stone-900 sm:text-[1.75rem] sm:leading-tight" tabIndex={-1}>
+        {eyebrow ? <p className="text-sm font-semibold tracking-wide text-brand-700">{eyebrow}</p> : null}
+        <h1 id={id} className="text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl sm:leading-tight" tabIndex={-1}>
           {title}
         </h1>
         {subtitle ? <p className="mt-1 text-stone-600">{subtitle}</p> : null}
@@ -605,9 +610,10 @@ export function EmptyState({
   compact?: boolean;
 }) {
   return (
-    <div className={`flex flex-col items-center rounded-xl border border-dashed border-stone-300 bg-white text-center ${compact ? "px-4 py-5" : "px-6 py-10"}`}>
-      <span className="flex size-12 items-center justify-center rounded-full bg-brand-50 text-brand-700">
-        <Icon name={icon} className="size-6" />
+    <div className={`flex animate-fade-in flex-col items-center rounded-card border border-dashed border-line-strong bg-surface-muted text-center ${compact ? "px-4 py-5" : "px-6 py-10"}`}>
+      <span className="relative flex size-14 items-center justify-center rounded-2xl bg-linear-to-br from-brand-50 to-brand-100 text-brand-700 shadow-card ring-1 ring-brand-200/60">
+        <Icon name={icon} className="size-7" />
+        <span className="absolute -top-1 -right-1 size-3 rounded-full bg-accent-400 ring-2 ring-white" aria-hidden="true" />
       </span>
       <p className="mt-3 font-semibold text-stone-900">{title}</p>
       {children ? <div className="mt-1 max-w-sm text-sm text-stone-600">{children}</div> : null}
@@ -649,9 +655,9 @@ export function StatTile({
   const body = (
     <>
       <div className="flex items-start justify-between gap-2">
-        <p className="text-sm font-medium text-stone-600">{label}</p>
+        <p className="min-w-0 text-[13px] leading-snug font-medium text-stone-600 sm:text-sm">{label}</p>
         {icon ? (
-          <span className={`flex size-9 items-center justify-center rounded-lg ${STAT_ICON_TONES[tone]}`}>
+          <span className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${STAT_ICON_TONES[tone]}`}>
             <Icon name={icon} className="size-5" />
           </span>
         ) : null}
@@ -669,10 +675,10 @@ export function StatTile({
       )}
     </>
   );
-  const cls = "flex min-w-0 flex-col rounded-xl border border-line bg-white p-4 shadow-card";
+  const cls = "flex min-w-0 flex-col rounded-card border border-line bg-white p-4 shadow-card";
   if (to) {
     return (
-      <Link to={to} className={`${cls} transition-colors hover:border-brand-300 hover:shadow-raised`} data-testid={testId} aria-busy={loading || undefined}>
+      <Link to={to} className={`${cls} lift press hover:border-brand-300`} data-testid={testId} aria-busy={loading || undefined}>
         {body}
       </Link>
     );
