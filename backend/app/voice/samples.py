@@ -7,12 +7,12 @@ SAMPLE_LABEL = "Fictional sample input (not a real recording)"
 SAMPLE_UTTERANCES: dict[str, dict[str, str]] = {
     # Arrivals come first: a new sample business has no lots, and the sales below sell from these lots.
     "arrival_tomato": {
-        "text": "Aaj Ramesh 40 crate tamatar laaya",
-        "description": "Arrival: Ramesh brings 40 crates of tomato. Try this first.",
+        "text": "Aaj Ramesh 40 crate tamatar laaya, bhaada 400 rupaye",
+        "description": "Arrival: Ramesh brings 40 crates of tomato, ₹400 transport. Try this first.",
     },
     "arrival_onion": {
-        "text": "Aaj Suresh 20 bori pyaz laaya",
-        "description": "Arrival: Suresh brings 20 bags of onion.",
+        "text": "Aaj Suresh 20 bori pyaz laaya, bhaada 300 rupaye, hamali 100 rupaye",
+        "description": "Arrival: Suresh brings 20 bags of onion, ₹300 transport and ₹100 labour.",
     },
     "golden_sale": {
         "text": "Ramesh ka tamatar, barah crate, teen sau chalees, Salim bhai, udhaar",
