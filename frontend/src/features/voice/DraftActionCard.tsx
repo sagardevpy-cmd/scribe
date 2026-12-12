@@ -125,7 +125,7 @@ export function DraftActionCard({ draftId, onSettled }: { draftId: string; onSet
       data-status={d.status}
     >
       <span
-        className={`absolute inset-x-0 top-0 h-1 ${saved ? "bg-gradient-to-r from-brand-600 to-brand-500" : open ? "bg-gradient-to-r from-amber-400 to-saffron" : "bg-stone-300"}`}
+        className={`absolute inset-x-0 top-0 h-1 ${saved ? " bg-brand-600 " : open ? " bg-amber-400 to-saffron" : "bg-stone-300"}`}
         aria-hidden="true"
       />
       <p className="flex flex-wrap items-center gap-2 text-sm font-bold">
@@ -134,7 +134,7 @@ export function DraftActionCard({ draftId, onSettled }: { draftId: string; onSet
         </span>
         <span
           className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-semibold ring-1 ${
-            saved ? "bg-brand-50 text-brand-900 ring-brand-200" : open ? "bg-amber-50 text-amber-950 ring-amber-300" : "bg-stone-100 text-stone-800 ring-line"
+ saved ? "bg-brand-50 text-brand-900 ring-brand-200" : open ? "bg-amber-50 text-amber-950 ring-amber-300" : "bg-stone-100 text-stone-800 ring-line"
           }`}
           data-testid="job-draft-status"
         >

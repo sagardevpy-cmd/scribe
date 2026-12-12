@@ -40,7 +40,6 @@ export function AuthShell({
   return (
     <SiteShell>
       <div className="relative isolate overflow-hidden px-4 py-8 sm:py-14">
-        <div className="absolute -top-40 left-1/2 -z-10 h-80 w-[60rem] max-w-none -translate-x-1/2 rounded-full bg-brand-200/40 blur-3xl" aria-hidden="true" />
         <div className="mx-auto grid max-w-5xl overflow-hidden rounded-sheet border border-line bg-white shadow-float md:grid-cols-[1.1fr_1fr]">
           <div className="p-6 sm:p-10">
             <h1 className="text-3xl font-extrabold tracking-tight text-stone-900 sm:text-[2rem]" tabIndex={-1}>
@@ -59,8 +58,6 @@ export function AuthShell({
             aria-label={mode === "signup" ? a.nextTitle : a.loginAsideTitle}
             className="relative isolate flex flex-col overflow-hidden bg-brand-hero p-6 text-white sm:p-10"
           >
-            <div className="absolute inset-0 -z-10 bg-mandi-pattern" aria-hidden="true" />
-            <div className="absolute -right-16 -bottom-16 -z-10 size-64 rounded-full bg-accent-400/15 blur-3xl" aria-hidden="true" />
             <span className="mb-6 flex size-12 items-center justify-center rounded-2xl bg-white/10 text-accent-300 ring-1 ring-white/20" aria-hidden="true">
               <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" />

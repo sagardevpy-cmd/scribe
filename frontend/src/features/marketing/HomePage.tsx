@@ -13,7 +13,7 @@ import { SiteShell } from "./SiteShell";
 import { useSiteLang } from "./useSiteLang";
 
 const PRIMARY =
-  "press inline-flex min-h-13 items-center justify-center gap-2 rounded-control bg-gradient-to-b from-accent-300 to-accent-400 px-7 text-lg font-bold text-brand-950 shadow-[0_10px_30px_-10px_rgb(251_159_36/0.7)] hover:from-accent-200 hover:to-accent-300 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white";
+  "press inline-flex min-h-13 items-center justify-center gap-2 rounded-control  bg-accent-300  px-7 text-lg font-bold text-brand-950 shadow-[0_10px_30px_-10px_rgb(251_159_36/0.7)] hover:bg-accent-200  focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white";
 const SECONDARY =
   "press inline-flex min-h-13 items-center justify-center rounded-control border border-white/35 bg-white/10 px-7 text-lg font-semibold text-white backdrop-blur hover:bg-white/20 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white";
 
@@ -52,7 +52,7 @@ function Section({ id, title, sub, children, tone = "white" }: { id: string; tit
     <section id={id} aria-labelledby={`${id}-title`} className={`scroll-mt-20 px-4 py-16 sm:py-24 ${tone === "tint" ? "bg-surface-muted" : "bg-white"}`}>
       <div className="mx-auto max-w-6xl">
         <Reveal>
-          <span className="block h-1 w-10 rounded-full bg-gradient-to-r from-brand-600 to-accent-400" aria-hidden="true" />
+          <span className="block h-1 w-10 rounded-full bg-brand-600 " aria-hidden="true" />
           <h2 id={`${id}-title`} className="mt-4 text-3xl font-bold tracking-tight text-stone-900 sm:text-4xl">
             {title}
           </h2>
@@ -84,9 +84,6 @@ export function HomePage() {
   return (
     <SiteShell>
       <section aria-labelledby="hero-title" className="relative isolate overflow-hidden bg-brand-hero px-4 pt-12 pb-20 text-white sm:pt-16 sm:pb-24">
-        <div className="absolute inset-0 -z-10 bg-mandi-pattern [mask-image:linear-gradient(to_bottom,black,transparent_85%)]" aria-hidden="true" />
-        <div className="absolute -top-32 -left-24 -z-10 size-96 rounded-full bg-brand-400/25 blur-3xl" aria-hidden="true" />
-        <div className="absolute -right-20 bottom-0 -z-10 size-80 rounded-full bg-accent-400/10 blur-3xl" aria-hidden="true" />
         <div className="mx-auto grid max-w-6xl items-center gap-14 lg:grid-cols-[1.15fr_1fr]">
           <div>
             <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-sm font-semibold text-white ring-1 ring-white/20 backdrop-blur">
@@ -127,11 +124,11 @@ export function HomePage() {
                   onClick={() => sample.mutate()}
                   disabled={sample.isPending}
                   aria-busy={sample.isPending || undefined}
-                  className="press group inline-flex min-h-12 items-center gap-3 rounded-full bg-white py-1.5 pr-5 pl-1.5 text-left font-semibold text-brand-900 shadow-raised ring-4 ring-accent-300/70 hover:bg-brand-50 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accent-300 disabled:cursor-wait disabled:opacity-80"
+                  className="press group inline-flex min-h-12 items-center gap-3 rounded-full bg-white py-1.5 pr-5 pl-1.5 text-left font-semibold text-brand-900 shadow-raised hover:bg-brand-50 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accent-300 disabled:cursor-wait disabled:opacity-80"
                   data-testid="explore-sample"
                 >
                   <span
-                    className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-600 to-brand-800 text-white"
+                    className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white"
                     aria-hidden="true"
                   >
                     {sample.isPending ? (
@@ -147,7 +144,7 @@ export function HomePage() {
                 <span className="block pl-2 text-sm text-brand-100">{t.sampleNote}</span>
               </div>
             ) : null}
-            <InstallAppButton variant="button" tone="dark" className="mt-4" />
+            <InstallAppButton variant="card" className="mt-5" />
             {sample.error ? (
               <div className="mt-3 max-w-xl">
                 <Alert tone="error">{sample.error.message}</Alert>
@@ -186,7 +183,7 @@ export function HomePage() {
       <Section id="how" title={t.howTitle} sub={t.howSub}>
         <ol className="relative grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <span
-            className="absolute top-12 right-[12%] left-[12%] hidden h-0.5 bg-gradient-to-r from-brand-200 via-accent-200 to-brand-200 lg:block"
+            className="absolute top-12 right-[12%] left-[12%] hidden h-0.5 bg-brand-200 lg:block"
             aria-hidden="true"
           />
           {t.steps.map((s, i) => (
@@ -194,7 +191,7 @@ export function HomePage() {
               <Reveal delay={i * 90} className="h-full">
                 <div className="lift h-full rounded-card border border-line bg-white p-6 shadow-card">
                   <span
-                    className="relative flex size-12 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-600 to-brand-800 text-xl font-extrabold text-white shadow-brand"
+                    className="relative flex size-12 items-center justify-center rounded-2xl bg-brand-600 text-xl font-extrabold text-white shadow-raised"
                     aria-hidden="true"
                   >
                     {i + 1}
@@ -217,7 +214,7 @@ export function HomePage() {
                 <div className="lift group h-full rounded-card border border-line bg-white p-6 shadow-card">
                   <span
                     className={`flex size-12 items-center justify-center rounded-xl ring-1 transition-transform duration-300 group-hover:scale-105 ${
-                      i % 3 === 1 ? "bg-accent-50 text-accent-700 ring-accent-200" : "bg-brand-50 text-brand-700 ring-brand-100"
+ i % 3 === 1 ? "bg-accent-50 text-accent-700 ring-accent-200" : "bg-brand-50 text-brand-700 ring-brand-100"
                     }`}
                   >
                     <Icon d={FEATURE_ICONS[i] ?? FEATURE_ICONS[0]!} />
@@ -237,11 +234,7 @@ export function HomePage() {
             <li key={b.title}>
               <Reveal delay={i * 90} className="h-full">
                 <div className="lift relative isolate h-full overflow-hidden rounded-card bg-brand-hero p-7 text-white shadow-raised">
-                  <div className="absolute inset-0 -z-10 bg-mandi-pattern" aria-hidden="true" />
-                  <span className="text-5xl leading-none font-extrabold text-white/15" aria-hidden="true">
-                    0{i + 1}
-                  </span>
-                  <h3 className="mt-3 text-xl font-bold">{b.title}</h3>
+                  <h3 className="text-xl font-bold">{b.title}</h3>
                   <p className="mt-2 text-brand-100">{b.body}</p>
                 </div>
               </Reveal>
@@ -258,7 +251,7 @@ export function HomePage() {
                 key={l.code}
                 lang={l.code}
                 className={`lift flex items-baseline gap-2 rounded-card border bg-white px-5 py-3.5 text-2xl font-bold shadow-card ${
-                  i === 0 ? "border-brand-300 text-brand-900 ring-2 ring-brand-100" : "border-line text-stone-900"
+ i === 0 ? "border-brand-300 text-brand-900 ring-2 ring-brand-100" : "border-line text-stone-900"
                 }`}
               >
                 {l.native}
@@ -278,7 +271,7 @@ export function HomePage() {
           {t.trust.map((x, i) => (
             <li key={x.title}>
               <Reveal delay={i * 90} className="h-full">
-                <div className="h-full rounded-card border border-brand-100 bg-gradient-to-br from-brand-50 to-white p-6">
+                <div className="h-full rounded-card border border-brand-100 bg-brand-50 p-6">
                   <span className="flex size-10 items-center justify-center rounded-xl bg-white text-brand-700 shadow-card" aria-hidden="true">
                     <Icon d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6zM9 12l2 2 4-4" className="size-5" />
                   </span>
@@ -318,8 +311,6 @@ export function HomePage() {
       <section aria-labelledby="cta-title" className="bg-surface-muted px-4 pb-16 sm:pb-24">
         <Reveal className="mx-auto max-w-5xl">
           <div className="relative isolate overflow-hidden rounded-sheet bg-brand-hero px-6 py-14 text-center shadow-float sm:px-12 sm:py-16">
-            <div className="absolute inset-0 -z-10 bg-mandi-pattern" aria-hidden="true" />
-            <div className="absolute -top-24 -right-16 -z-10 size-72 rounded-full bg-accent-400/25 blur-3xl" aria-hidden="true" />
             <div className="mx-auto flex max-w-3xl flex-col items-center">
               <span className="flex size-14 items-center justify-center rounded-2xl bg-white/10 text-accent-300 ring-1 ring-white/20" aria-hidden="true">
                 <Icon d={FEATURE_ICONS[0]!} className="size-7" />

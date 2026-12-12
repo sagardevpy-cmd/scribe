@@ -33,7 +33,7 @@ function SampleBanner() {
     <div
       role="note"
       aria-label="Sample business notice"
-      className="border-b border-accent-200 bg-gradient-to-r from-accent-100 via-accent-50 to-accent-100 px-4 py-2 text-accent-900"
+      className="border-b border-accent-200 bg-accent-100 px-4 py-2 text-accent-900"
       data-testid="sample-banner"
     >
       <p className="mx-auto flex max-w-5xl items-center gap-2 text-sm font-semibold sm:text-base">
@@ -178,7 +178,7 @@ function Sidebar({ ctx }: { ctx: WorkspaceContextValue }) {
     : accountLabel(ctx.me.user);
   const userInitial = (userName.trim()[0] ?? "U").toUpperCase();
   return (
-    <aside className="hidden w-64 shrink-0 border-r border-line bg-gradient-to-b from-surface-muted to-surface-sunken lg:block">
+    <aside className="hidden w-64 shrink-0 border-r border-line from-surface-muted to-surface-sunken lg:block">
       <div className="sticky top-0 flex h-dvh flex-col">
         <div className="flex h-16 items-center gap-2.5 border-b border-line px-5">
           <Logo size={30} />
@@ -192,7 +192,7 @@ function Sidebar({ ctx }: { ctx: WorkspaceContextValue }) {
             if (items.length === 0) return null;
             return (
               <div key={group.title} className="mb-5">
-                <p className="px-3 pb-1.5 text-xs font-semibold tracking-wide text-stone-500 uppercase">
+                <p className="px-3 pb-1.5 text-xs font-semibold tracking-wide text-stone-600 uppercase">
                   {group.title}
                 </p>
                 <ul className="flex flex-col gap-0.5">
@@ -207,13 +207,13 @@ function Sidebar({ ctx }: { ctx: WorkspaceContextValue }) {
                           <>
                             {isActive ? (
                               <span
-                                className="absolute inset-y-2.5 left-0 w-1 rounded-r-full bg-gradient-to-b from-brand-500 to-brand-700"
+                                className="absolute inset-y-2.5 left-0 w-1 rounded-r-full bg-brand-900"
                                 aria-hidden="true"
                               />
                             ) : null}
                             {item.icon === "mic" ? (
                               <span
-                                className="-ml-0.5 flex size-7 items-center justify-center rounded-full bg-gradient-to-br from-brand-600 to-brand-800 text-white shadow-brand"
+                                className="-ml-0.5 flex size-7 items-center justify-center rounded-full bg-accent-500 text-brand-950 shadow-raised"
                                 aria-hidden="true"
                               >
                                 <Icon name="mic" className="size-4" />
@@ -237,7 +237,7 @@ function Sidebar({ ctx }: { ctx: WorkspaceContextValue }) {
         </nav>
         <div className="m-3 flex items-center gap-3 rounded-card border border-line bg-white px-3 py-3 text-sm shadow-card">
           <span
-            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-100 to-brand-200 font-bold text-brand-800"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-100 font-bold text-brand-800"
             aria-hidden="true"
           >
             {userInitial}
@@ -279,7 +279,7 @@ function BottomNav({ ctx }: { ctx: WorkspaceContextValue }) {
                 item.icon === "mic" ? (
                   <>
                     <span
-                      className={`-mt-6 flex size-14 items-center justify-center rounded-full bg-gradient-to-br from-brand-500 via-brand-700 to-brand-900 text-white shadow-brand ring-4 transition-transform duration-200 ease-spring ${isActive ? "scale-105 ring-brand-100" : "ring-white"}`}
+                      className={`-mt-6 flex size-14 items-center justify-center rounded-full bg-accent-500 text-brand-950 shadow-raised ring-4 transition-transform duration-200 ease-spring ${isActive ? "scale-105 ring-brand-100" : "ring-white"}`}
                     >
                       <Icon name="mic" className="size-6" />
                     </span>

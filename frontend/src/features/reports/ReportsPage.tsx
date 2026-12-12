@@ -112,7 +112,7 @@ function Section({ data, depth = 0 }: { data: Record<string, unknown>; depth?: n
               return (
                 <div key={k}>
                   <Heading className="flex items-center gap-2 font-bold text-stone-900">
-                    <span aria-hidden="true" className="h-4 w-1 rounded-full bg-gradient-to-b from-brand-500 to-accent-500" />
+                    <span aria-hidden="true" className="h-4 w-1 rounded-full bg-brand-500 " />
                     {humanKey(k)}
                   </Heading>
                   {rows.length ? <Table rows={rows} label={humanKey(k)} /> : <p className="mt-1 text-stone-700">None.</p>}
@@ -123,7 +123,7 @@ function Section({ data, depth = 0 }: { data: Record<string, unknown>; depth?: n
               return (
                 <div key={k} className={depth === 0 ? "rounded-card border border-line bg-surface-muted p-3.5 sm:p-4" : "rounded-control bg-white px-3 py-2 ring-1 ring-line ring-inset"}>
                   <Heading className={depth === 0 ? "flex items-center gap-2 font-bold text-stone-900" : "pt-1 text-sm font-bold tracking-wide text-brand-800 uppercase"}>
-                    {depth === 0 ? <span aria-hidden="true" className="h-4 w-1 rounded-full bg-gradient-to-b from-brand-500 to-accent-500" /> : null}
+                    {depth === 0 ? <span aria-hidden="true" className="h-4 w-1 rounded-full bg-brand-500 " /> : null}
                     {humanKey(k)}
                   </Heading>
                   <Section data={v} depth={depth + 1} />
@@ -176,7 +176,7 @@ export function ReportsPage() {
         <h2 id="report-title" className="text-lg font-bold">
           {label} · {formatDate(date)}
         </h2>
-        <div aria-hidden="true" className="mt-3 h-px bg-gradient-to-r from-brand-200 via-line to-transparent" />
+        <div aria-hidden="true" className="mt-3 h-px bg-brand-200 via-line " />
         {q.isPending ? <Loading label="Loading report…" /> : q.isError ? <Alert tone="error">{q.error.message}</Alert> : <ReportBody data={q.data} />}
       </Card>
       <Card className="mt-4" labelledBy="export-title">

@@ -15,7 +15,7 @@ export function SampleNotes({ onSent }: { onSent: (ack: IntakeAck, label: string
   const items = samples.data?.items ?? [];
   if (!items.length) return null;
   return (
-    <Card labelledBy="samples-title" className="border-2 border-amber-400 bg-gradient-to-b from-amber-50/70 to-white">
+    <Card labelledBy="samples-title" className="border-2 border-amber-400 bg-amber-50/70 ">
       <h2 id="samples-title" className="text-lg font-bold">
         Try a sample input
       </h2>

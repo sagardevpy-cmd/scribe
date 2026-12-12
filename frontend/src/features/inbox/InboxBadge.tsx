@@ -18,7 +18,7 @@ export function InboxBadge() {
         <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" />
       </svg>
       {count > 0 ? (
-        <span className="animate-pop absolute -top-1 -right-1 min-w-5 rounded-full bg-gradient-to-b from-red-600 to-red-700 px-1 text-center text-xs leading-5 font-bold text-white tabular shadow-sm ring-2 ring-white" aria-hidden="true" data-testid="inbox-unread">
+        <span className="animate-pop absolute -top-1 -right-1 min-w-5 rounded-full bg-red-600 px-1 text-center text-xs leading-5 font-bold text-white tabular shadow-sm ring-2 ring-white" aria-hidden="true" data-testid="inbox-unread">
           {count > 99 ? "99+" : count}
         </span>
       ) : null}

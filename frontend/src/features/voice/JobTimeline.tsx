@@ -14,7 +14,7 @@ const DEVANAGARI = /[\u0900-\u097F]/;
 function StepIcon({ state }: { state: StepState }) {
   if (state === "done")
     return (
-      <span className="animate-pop relative z-10 flex size-8 items-center justify-center rounded-full bg-gradient-to-br from-brand-600 to-brand-800 text-white shadow-brand" aria-hidden="true">
+      <span className="animate-pop relative z-10 flex size-8 items-center justify-center rounded-full bg-brand-600 text-white shadow-raised" aria-hidden="true">
         <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
           <path d="M5 12.5l4.5 4.5L19 7.5" />
         </svg>
@@ -117,7 +117,7 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
             <StepIcon state={s.state} />
             <span
               className={`text-xs leading-tight break-words sm:text-sm ${
-                s.state === "todo" ? "text-stone-600" : s.state === "failed" ? "font-semibold text-red-800" : s.state === "active" ? "font-bold text-brand-900" : "font-semibold text-stone-800"
+ s.state === "todo" ? "text-stone-600" : s.state === "failed" ? "font-semibold text-red-800" : s.state === "active" ? "font-bold text-brand-900" : "font-semibold text-stone-800"
               }`}
             >
               {s.label}
@@ -253,7 +253,7 @@ function ClarificationBox({
     if (text.trim()) onAnswer(text.trim());
   };
   return (
-    <div className="mt-3 animate-fade-up rounded-card border-2 border-amber-400 bg-gradient-to-b from-amber-50 to-white p-4 shadow-card" data-testid="clarification" role="group" aria-label="Question from the assistant">
+    <div className="mt-3 animate-fade-up rounded-card border-2 border-amber-400 bg-amber-50 p-4 shadow-card" data-testid="clarification" role="group" aria-label="Question from the assistant">
       <p className="text-sm font-bold tracking-wide text-amber-900 uppercase">Needs your answer</p>
       <p className="mt-1 text-xl font-bold break-words whitespace-pre-line text-amber-950" data-testid="clarification-question" lang={/[\u0900-\u097F]/.test(question) ? "hi" : undefined}>
         {question}
@@ -265,7 +265,7 @@ function ClarificationBox({
           mic?.scrollIntoView({ block: "center" });
           mic?.focus();
         }}
-        className="press mt-3 inline-flex min-h-12 items-center gap-2 rounded-control bg-gradient-to-b from-brand-600 to-brand-700 px-4 font-semibold text-white shadow-brand hover:from-brand-700 hover:to-brand-800 focus-visible:outline-4 focus-visible:outline-offset-2"
+        className="press mt-3 inline-flex min-h-12 items-center gap-2 rounded-control bg-brand-600 px-4 font-semibold text-white shadow-raised hover:bg-brand-700 focus-visible:outline-4 focus-visible:outline-offset-2"
         data-testid="answer-with-mic"
       >
         <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">

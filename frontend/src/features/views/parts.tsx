@@ -67,8 +67,8 @@ export function ActivityLine({ item, showTime = true, withDate = false }: { item
 /** Read-only empty state: tells the user what to say, never offers a form. */
 export function VoiceEmpty({ icon, title, say, hint, children, showSpeak = true }: { icon: IconName; title: string; say: string; hint: HintKey; children?: ReactNode; showSpeak?: boolean }) {
   return (
-    <div className="flex flex-col items-center rounded-card border border-dashed border-line-strong bg-gradient-to-b from-surface-muted to-white px-5 py-7 text-center" data-testid="voice-empty">
-      <span className="relative flex size-14 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-50 to-brand-100 text-brand-700 shadow-card ring-1 ring-brand-200/60">
+    <div className="flex flex-col items-center rounded-card border border-dashed border-line-strong from-surface-muted px-5 py-7 text-center" data-testid="voice-empty">
+      <span className="relative flex size-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-700 shadow-card ring-1 ring-brand-200/60">
         <Icon name={icon} className="size-7" />
         <span className="absolute -top-1 -right-1 size-3 rounded-full bg-accent-500 ring-2 ring-white" aria-hidden="true" />
       </span>
@@ -88,7 +88,7 @@ export function SpeakEntry({ hint, label = "Speak", className = "", size = "md" 
   const look =
     size === "sm"
       ? "gap-1.5 border border-brand-300 bg-brand-50 px-3 text-sm text-brand-800 hover:border-brand-600 hover:bg-brand-100"
-      : "gap-2 bg-gradient-to-b from-brand-600 to-brand-800 px-5 text-white shadow-brand hover:from-brand-700 hover:to-brand-900";
+      : "gap-2  bg-brand-600  px-5 text-white shadow-raised hover:bg-brand-700 ";
   return (
     <Link
       to={ws.path(`assistant?hint=${hint}`)}
@@ -178,7 +178,7 @@ export function FilterPills<T extends string>({ label, options, value, onChange 
             type="button"
             aria-pressed={active}
             onClick={() => onChange(o.value)}
-            className={`focus-ring press min-h-11 rounded-full border px-3.5 text-sm font-semibold ${active ? "border-brand-700 bg-brand-700 text-white shadow-brand" : "border-line-strong bg-white text-stone-800 hover:border-brand-600"}`}
+            className={`focus-ring press min-h-11 rounded-full border px-3.5 text-sm font-semibold ${active ? "border-brand-700 bg-brand-700 text-white shadow-raised" : "border-line-strong bg-white text-stone-800 hover:border-brand-600"}`}
           >
             {o.label}
             {o.count !== undefined ? <span className="tabular ml-1.5">{o.count}</span> : null}

@@ -7,9 +7,9 @@
 import { initialsOf, type AvatarTone } from "./avatarTone";
 
 const TONES: Record<AvatarTone, string> = {
-  farmer: "bg-gradient-to-br from-brand-50 to-brand-100 text-brand-800 ring-brand-200",
-  buyer: "bg-gradient-to-br from-accent-50 to-accent-100 text-accent-900 ring-accent-200",
-  both: "bg-gradient-to-br from-brand-50 to-accent-100 text-brand-900 ring-brand-200",
+  farmer: " bg-brand-50  text-brand-800 ring-brand-200",
+  buyer: " bg-accent-50  text-accent-900 ring-accent-200",
+  both: " bg-brand-50  text-brand-900 ring-brand-200",
   neutral: "bg-surface-sunken text-stone-700 ring-line",
 };
 

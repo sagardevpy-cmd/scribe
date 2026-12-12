@@ -24,7 +24,7 @@ export function VoiceExamples({ highlight }: { highlight: HintKey | null }) {
             <li
               key={e.key}
               className={`group relative flex w-64 shrink-0 snap-start gap-3 rounded-card sm:w-auto ${on ? "order-first sm:order-none" : ""} border px-3 py-2.5 transition-colors ${
-                on ? "border-brand-700 bg-brand-50 shadow-brand ring-2 ring-brand-700/20" : "border-line bg-surface-muted hover:border-line-strong hover:bg-white"
+                on ? "border-brand-700 bg-brand-50 shadow-raised ring-2 ring-brand-700/20" : "border-line bg-surface-muted hover:border-line-strong hover:bg-white"
               }`}
               data-testid="voice-example"
               data-key={e.key}

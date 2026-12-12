@@ -18,7 +18,7 @@ type Size = "sm" | "md" | "lg";
 
 const VARIANT_CLASSES: Record<Variant, string> = {
   primary:
-    "border border-transparent bg-brand-700 bg-linear-to-b from-brand-600 to-brand-700 text-white shadow-brand hover:from-brand-700 hover:to-brand-800 active:from-brand-800 active:to-brand-900 disabled:bg-none disabled:bg-stone-200 disabled:text-stone-600 disabled:shadow-none",
+    "border border-transparent bg-brand-900 text-white shadow-card hover:bg-brand-800 active:bg-brand-950 disabled:bg-stone-200 disabled:text-stone-600 disabled:shadow-none",
   secondary:
     "border border-line-strong bg-white text-brand-800 shadow-card hover:border-brand-500 hover:bg-brand-50 active:bg-brand-100 disabled:border-stone-200 disabled:text-stone-500 disabled:shadow-none",
   danger:
@@ -301,8 +301,8 @@ export function ChoiceGroup<T extends string>({
               key={o.value}
               htmlFor={optionId}
               className={`flex min-h-12 cursor-pointer items-start gap-3 rounded-control border px-3 py-3 transition-[border-color,background-color,transform] duration-150 active:scale-[0.99] has-[:focus-visible]:outline has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus ${
-                isOn
-                  ? "border-brand-600 bg-brand-50 shadow-[inset_0_0_0_1px_var(--color-brand-600)]"
+ isOn
+ ? "border-brand-600 bg-brand-50 shadow-[inset_0_0_0_1px_var(--color-brand-600)]"
                   : error
                     ? "border-red-700 bg-white"
                     : "border-stone-300 bg-white hover:border-stone-500"
@@ -611,7 +611,7 @@ export function EmptyState({
 }) {
   return (
     <div className={`flex animate-fade-in flex-col items-center rounded-card border border-dashed border-line-strong bg-surface-muted text-center ${compact ? "px-4 py-5" : "px-6 py-10"}`}>
-      <span className="relative flex size-14 items-center justify-center rounded-2xl bg-linear-to-br from-brand-50 to-brand-100 text-brand-700 shadow-card ring-1 ring-brand-200/60">
+      <span className="relative flex size-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-700 shadow-card ring-1 ring-brand-200/60">
         <Icon name={icon} className="size-7" />
         <span className="absolute -top-1 -right-1 size-3 rounded-full bg-accent-400 ring-2 ring-white" aria-hidden="true" />
       </span>

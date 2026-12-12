@@ -73,8 +73,9 @@ export interface InstallAppButtonProps {
   /**
    * "banner": a branded card with a dismiss button (Home / dashboard top).
    * "button": a compact secondary-style button (menus, settings, public header).
+   * "card": a prominent white card with the app icon and a large Install button (landing page).
    */
-  variant?: "banner" | "button";
+  variant?: "banner" | "button" | "card";
   className?: string;
   /** Button colours for light or dark backgrounds (button variant only). */
   tone?: "light" | "dark";
@@ -109,6 +110,43 @@ export function InstallAppButton({ variant = "banner", className = "", tone = "l
       setBusy(false);
     }
   };
+
+  if (variant === "card") {
+    return (
+      <section
+        aria-label="Install TradeScribe app"
+        className={`animate-fade-up w-full max-w-md rounded-card bg-white p-4 text-stone-900 shadow-raised ring-1 ring-white/30 ${className}`}
+        data-testid="install-card"
+      >
+        <div className="flex items-center gap-3">
+          <div className="rounded-2xl bg-brand-50 p-1.5 ring-1 ring-brand-100">
+            <Logo size={44} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-base font-bold leading-snug text-brand-900">Install TradeScribe</p>
+            <p className="text-sm leading-snug text-stone-600">
+              Free Android app · full screen · <span lang="hi">फ़ोन पर ऐप की तरह</span>
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={install}
+          disabled={busy}
+          aria-expanded={ios ? showIosHint : undefined}
+          className="press focus-ring mt-3 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-control bg-brand-600 px-4 text-base font-semibold text-white shadow-raised hover:bg-brand-700 disabled:opacity-70"
+        >
+          <DownloadIcon className="size-5" />
+          Install app
+        </button>
+        {ios && showIosHint && (
+          <div className="animate-fade-in mt-3 rounded-control border border-line bg-surface-muted px-3 py-2">
+            <ManualHint kind={kind} tone="light" />
+          </div>
+        )}
+      </section>
+    );
+  }
 
   if (variant === "button") {
     return (
@@ -152,7 +190,6 @@ export function InstallAppButton({ variant = "banner", className = "", tone = "l
       aria-label="Install TradeScribe app"
       className={`animate-fade-up relative overflow-hidden rounded-card bg-brand-hero text-white shadow-raised ${className}`}
     >
-      <div className="bg-mandi-pattern pointer-events-none absolute inset-0" aria-hidden="true" />
       <div className="relative flex items-start gap-3 p-4 pr-2 sm:items-center sm:gap-4 sm:p-5">
         <div className="rounded-2xl bg-white/10 p-1.5 ring-1 ring-white/20 shadow-card">
           <Logo size={40} />

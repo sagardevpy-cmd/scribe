@@ -8,7 +8,7 @@
 
   TOKENS (use as Tailwind classes, e.g. bg-surface-muted, shadow-float, rounded-card)
     colors   brand-50..950, accent-50..900, saffron (=accent-500), haldi-400 / haldi-500 (turmeric yellow)
-             canvas, surface, surface-muted (#fafafc), surface-sunken (#f0f1f6), line, line-strong, focus
+             canvas, surface, surface-muted (#fbfaf7), surface-sunken (#f1eee7), line, line-strong, focus
     shadows  shadow-card, shadow-raised, shadow-float (modals/sheets), shadow-nav,
              shadow-brand (green glow under primary CTAs), shadow-inset-line
     radii    rounded-control (0.75rem: buttons/inputs), rounded-card (1rem: cards), rounded-sheet (1.5rem)
@@ -37,17 +37,17 @@
     "Noto Sans Tamil", "Noto Sans Gurmukhi", "Noto Sans Bengali", "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 
-  --color-brand-50: #eef0fb;
-  --color-brand-100: #dde1f7;
-  --color-brand-200: #bcc4ef;
-  --color-brand-300: #919ee3;
-  --color-brand-400: #6474d3;
-  --color-brand-500: #4352c0;
-  --color-brand-600: #3340a8;
-  --color-brand-700: #2a348c;
-  --color-brand-800: #232b72;
-  --color-brand-900: #1e255d;
-  --color-brand-950: #131838;
+  --color-brand-50: #f6f5f2;
+  --color-brand-100: #ebe8e2;
+  --color-brand-200: #d8d3c9;
+  --color-brand-300: #b7b0a3;
+  --color-brand-400: #8f877a;
+  --color-brand-500: #6c655a;
+  --color-brand-600: #4d4840;
+  --color-brand-700: #36322c;
+  --color-brand-800: #292621;
+  --color-brand-900: #1f1d19;
+  --color-brand-950: #141310;
 
   --color-accent-50: #fff8eb;
   --color-accent-100: #feeac7;
@@ -64,12 +64,12 @@
   --color-haldi-400: #fbbf24;
   --color-haldi-500: #f59e0b;
 
-  --color-canvas: #f6f6f9;
+  --color-canvas: #f7f5f0;
   --color-surface: #ffffff;
-  --color-surface-muted: #fafafc;
-  --color-surface-sunken: #f0f1f6;
-  --color-line: #e3e5ee;
-  --color-line-strong: #d0d4e2;
+  --color-surface-muted: #fbfaf7;
+  --color-surface-sunken: #f1eee7;
+  --color-line: #e6e1d7;
+  --color-line-strong: #d5cec1;
   --color-focus: #c2410c;
 
   --radius-control: 0.75rem;
@@ -79,11 +79,11 @@
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 
-  --shadow-card: 0 1px 2px 0 rgb(20 24 48 / 0.04), 0 1px 3px 0 rgb(20 24 48 / 0.06), 0 0 0 1px rgb(20 24 48 / 0.02);
-  --shadow-raised: 0 8px 20px -6px rgb(20 24 48 / 0.14), 0 3px 6px -3px rgb(20 24 48 / 0.08);
-  --shadow-float: 0 24px 48px -12px rgb(20 24 48 / 0.25), 0 8px 16px -8px rgb(20 24 48 / 0.12);
-  --shadow-nav: 0 -1px 0 0 rgb(20 24 48 / 0.06), 0 -4px 16px -6px rgb(20 24 48 / 0.12);
-  --shadow-brand: 0 8px 20px -8px rgb(42 52 140 / 0.55), 0 2px 4px -1px rgb(42 52 140 / 0.25);
+  --shadow-card: 0 1px 2px 0 rgb(31 29 25 / 0.04), 0 1px 3px 0 rgb(31 29 25 / 0.06), 0 0 0 1px rgb(31 29 25 / 0.02);
+  --shadow-raised: 0 8px 20px -6px rgb(31 29 25 / 0.14), 0 3px 6px -3px rgb(31 29 25 / 0.08);
+  --shadow-float: 0 24px 48px -12px rgb(31 29 25 / 0.25), 0 8px 16px -8px rgb(31 29 25 / 0.12);
+  --shadow-nav: 0 -1px 0 0 rgb(31 29 25 / 0.06), 0 -4px 16px -6px rgb(31 29 25 / 0.12);
+  --shadow-brand: 0 8px 20px -8px rgb(31 29 25 / 0.18), 0 2px 4px -1px rgb(31 29 25 / 0.12);
   --shadow-inset-line: inset 0 0 0 1px var(--color-line);
 
   --animate-shimmer: shimmer 1.4s ease-in-out infinite;
@@ -93,12 +93,11 @@
   --animate-mic-pulse: mic-pulse 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 
   @keyframes fade-up {
+    /* Slide only: content is never transparent, so it is readable (and checkable) from the first frame. */
     from {
-      opacity: 0;
-      transform: translateY(8px);
+      transform: translateY(6px);
     }
     to {
-      opacity: 1;
       transform: translateY(0);
     }
   }
@@ -163,9 +162,7 @@
 
   body {
     @apply bg-canvas text-stone-900 antialiased;
-    background-image:
-      radial-gradient(60rem 30rem at 100% -10%, rgb(67 82 192 / 0.06), transparent 60%),
-      radial-gradient(40rem 24rem at -10% 0%, rgb(241 127 11 / 0.045), transparent 60%);
+    background-image: none;
     background-repeat: no-repeat;
     -webkit-tap-highlight-color: transparent;
     font-family: var(--font-sans);
@@ -271,32 +268,24 @@
 }
 
 @utility glass-dark {
-  background-color: rgb(19 24 56 / 0.92);
+  background-color: rgb(31 29 25 / 0.92);
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    background-color: rgb(19 24 56 / 0.72);
+    background-color: rgb(31 29 25 / 0.72);
     -webkit-backdrop-filter: saturate(1.4) blur(14px);
     backdrop-filter: saturate(1.4) blur(14px);
   }
 }
 
 @utility bg-brand-hero {
-  background-color: var(--color-brand-800);
-  background-image:
-    radial-gradient(120% 140% at 100% 0%, rgb(251 159 36 / 0.22), transparent 45%),
-    radial-gradient(90% 120% at 0% 100%, rgb(67 82 192 / 0.45), transparent 55%),
-    linear-gradient(135deg, var(--color-brand-700) 0%, var(--color-brand-800) 50%, var(--color-brand-950) 100%);
+  background-color: var(--color-brand-900);
 }
 
 @utility bg-mandi-pattern {
-  background-image: radial-gradient(rgb(255 255 255 / 0.09) 1px, transparent 1px);
-  background-size: 14px 14px;
+  background-image: none;
 }
 
 @utility text-gradient-brand {
-  background-image: linear-gradient(100deg, var(--color-brand-700), var(--color-brand-600) 45%, var(--color-accent-600));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--color-brand-900);
 }
 
 @utility press {

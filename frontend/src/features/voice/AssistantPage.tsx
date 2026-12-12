@@ -201,7 +201,6 @@ export function AssistantPage() {
         className="relative isolate overflow-hidden rounded-card bg-brand-hero p-4 text-white shadow-raised sm:p-6"
         data-recording={isRecording || undefined}
       >
-        <div className="bg-mandi-pattern pointer-events-none absolute inset-0 -z-10 opacity-70" aria-hidden="true" />
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <h2 id="record-title" className="text-lg font-bold sm:text-xl">
@@ -212,7 +211,7 @@ export function AssistantPage() {
           <span
             aria-hidden="true"
             className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold tracking-wide uppercase ring-1 transition-colors ${
-              isRecording ? "bg-red-600 text-white ring-white/30" : recording ? "bg-haldi-400 text-stone-900 ring-black/5" : "bg-white/10 text-white ring-white/25"
+ isRecording ? "bg-red-600 text-white ring-white/30" : recording ? "bg-haldi-400 text-stone-900 ring-black/5" : "bg-white/10 text-white ring-white/25"
             }`}
           >
             <span className={`size-2 rounded-full ${isRecording ? "ts-blink bg-white" : recording ? "bg-stone-900" : "bg-emerald-300"}`} />
@@ -249,12 +248,12 @@ export function AssistantPage() {
                 disabled={isRequesting || !recorder.supported}
                 aria-pressed={isRecording}
                 className={`press relative flex size-36 flex-col items-center justify-center gap-1 rounded-full text-base font-bold shadow-float transition-colors duration-200 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-haldi-400 disabled:bg-stone-300 disabled:text-stone-700 ${
-                  isRecording ? "bg-red-700 text-white hover:bg-red-800" : "bg-white text-brand-800 hover:bg-brand-50"
+ isRecording ? "bg-red-700 text-white hover:bg-red-800" : "bg-white text-brand-800 hover:bg-brand-50"
                 }`}
                 data-testid="record-toggle"
               >
                 <span
-                  className={`flex size-14 items-center justify-center rounded-full ${isRecording ? "bg-white/15" : "bg-gradient-to-br from-brand-600 to-brand-800 text-white shadow-brand"}`}
+                  className={`flex size-14 items-center justify-center rounded-full ${isRecording ? "bg-white/15" : "bg-accent-500 text-brand-950 shadow-raised"}`}
                   aria-hidden="true"
                 >
                   <svg viewBox="0 0 24 24" className="size-8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
@@ -278,7 +277,7 @@ export function AssistantPage() {
             </p>
             <div className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-white/15" aria-hidden="true">
               <div
-                className={`h-full rounded-full transition-[width] duration-200 ease-linear ${overWhileRecording ? "bg-amber-300" : "bg-gradient-to-r from-haldi-400 to-saffron"}`}
+                className={`h-full rounded-full transition-[width] duration-200 ease-linear ${overWhileRecording ? "bg-amber-300" : " bg-haldi-400 to-saffron"}`}
                 style={{ width: `${Math.min(100, (recorder.elapsed / PROCESSABLE_MS) * 100)}%` }}
               />
             </div>
@@ -302,7 +301,7 @@ export function AssistantPage() {
               onContextMenu={(e) => e.preventDefault()}
               disabled={(isRequesting && !holding) || !recorder.supported || (isRecording && !holding)}
               className={`mt-1 min-h-12 w-full touch-none rounded-control border-2 px-4 font-semibold select-none transition-colors focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-haldi-400 disabled:border-white/25 disabled:text-white/60 ${
-                holding ? "border-white bg-white text-brand-900" : "border-white/70 bg-white/10 text-white hover:bg-white/20"
+ holding ? "border-white bg-white text-brand-900" : "border-white/70 bg-white/10 text-white hover:bg-white/20"
               }`}
               data-testid="hold-to-talk"
             >

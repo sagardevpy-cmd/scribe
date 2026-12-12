@@ -10,7 +10,7 @@ export function DayClosedBanner() {
   const status = day.data?.status;
   if (status !== "closed" && status !== "closed_with_amendments") return null;
   return (
-    <div role="status" className="animate-fade-in border-b-2 border-sky-700 bg-gradient-to-r from-sky-50 via-white to-sky-50 px-4 py-2.5 text-sky-950" data-testid="day-closed-banner">
+    <div role="status" className="animate-fade-in border-b-2 border-sky-700 bg-sky-50 via-white px-4 py-2.5 text-sky-950" data-testid="day-closed-banner">
       <p className="mx-auto flex max-w-3xl items-start gap-2.5 text-sm sm:text-base">
         <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-800" aria-hidden="true">
           <Icon name="lock" className="size-3.5" />

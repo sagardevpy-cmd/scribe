@@ -28,10 +28,10 @@ const DAY_STATUS: Record<string, { label: string; tone: "brand" | "warning" | "n
 type AttentionTone = "warning" | "danger" | "accent" | "info";
 
 const ATTENTION_TONES: Record<AttentionTone, string> = {
-  warning: "bg-gradient-to-br from-amber-50 to-amber-100 text-amber-800 ring-1 ring-amber-200/70",
-  danger: "bg-gradient-to-br from-red-50 to-red-100 text-red-700 ring-1 ring-red-200/70",
-  accent: "bg-gradient-to-br from-accent-50 to-accent-100 text-accent-700 ring-1 ring-accent-200/70",
-  info: "bg-gradient-to-br from-sky-50 to-sky-100 text-sky-700 ring-1 ring-sky-200/70",
+  warning: " bg-amber-50  text-amber-800 ring-1 ring-amber-200/70",
+  danger: " bg-red-50  text-red-700 ring-1 ring-red-200/70",
+  accent: " bg-accent-50  text-accent-700 ring-1 ring-accent-200/70",
+  info: " bg-sky-50  text-sky-700 ring-1 ring-sky-200/70",
 };
 
 interface AttentionItem {
@@ -130,8 +130,6 @@ export function Home() {
   return (
     <div className="flex flex-col gap-5 sm:gap-6">
       <div className="animate-fade-up relative flex flex-col gap-4 overflow-hidden rounded-sheet border border-line bg-white/80 p-4 shadow-card sm:flex-row sm:items-end sm:justify-between sm:p-5">
-        <span className="pointer-events-none absolute -top-16 -right-12 size-48 rounded-full bg-gradient-to-br from-accent-100/80 to-transparent blur-2xl" aria-hidden="true" />
-        <span className="pointer-events-none absolute -bottom-20 -left-10 size-48 rounded-full bg-gradient-to-tr from-brand-100/80 to-transparent blur-2xl" aria-hidden="true" />
         <div className="relative min-w-0">
           <p className="flex items-center gap-1.5 text-sm font-medium text-stone-600" data-testid="home-date">
             <Icon name={isToday ? "sun" : "calendar"} className="size-4 text-accent-600" />
@@ -163,7 +161,7 @@ export function Home() {
         </div>
       </div>
 
-      <InstallAppButton />
+      <InstallAppButton variant="card" className="max-w-none" />
 
       {canSpeak && isToday ? (
         <Link
@@ -171,9 +169,6 @@ export function Home() {
           className="group animate-fade-up stagger-1 focus-ring press relative flex min-h-28 items-center gap-4 overflow-hidden rounded-sheet bg-brand-hero px-5 py-5 text-white shadow-raised transition-shadow hover:shadow-float sm:gap-5 sm:px-6"
           data-testid="home-speak"
         >
-          <span className="bg-mandi-pattern pointer-events-none absolute inset-0" aria-hidden="true" />
-          <span className="pointer-events-none absolute -top-14 -right-10 size-48 rounded-full border border-white/10" aria-hidden="true" />
-          <span className="pointer-events-none absolute -top-6 -right-2 size-32 rounded-full border border-white/10" aria-hidden="true" />
           <span className="relative flex size-16 shrink-0 items-center justify-center sm:size-[4.5rem]" aria-hidden="true">
             <span className="animate-mic-pulse absolute inset-0 rounded-full bg-white/35" />
             <span className="animate-mic-pulse absolute inset-0 rounded-full bg-accent-300/30 [animation-delay:0.8s]" />
@@ -266,7 +261,7 @@ export function Home() {
 
       {attention.length > 0 ? (
         <section aria-labelledby="attention-title" className="animate-fade-up relative overflow-hidden rounded-card border border-accent-200 bg-white p-3 shadow-card sm:p-4">
-          <span className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-accent-400 to-accent-600" aria-hidden="true" />
+          <span className="absolute inset-y-0 left-0 w-1 bg-accent-400 " aria-hidden="true" />
           <h2 id="attention-title" className="mb-1 flex items-center gap-2 text-lg font-semibold text-stone-900">
             <Icon name="alert" className="size-5 text-accent-700" />
             Needs attention
@@ -294,7 +289,7 @@ export function Home() {
       <section aria-labelledby="story-title">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 id="story-title" className="flex min-w-0 items-start gap-2 text-base font-bold tracking-tight text-stone-900 sm:text-xl">
-            <span className="mt-1 h-5 w-1 shrink-0 rounded-full bg-gradient-to-b from-brand-500 to-accent-500" aria-hidden="true" />
+            <span className="mt-1 h-5 w-1 shrink-0 rounded-full bg-brand-500 " aria-hidden="true" />
             {isToday ? "Today, from the beginning" : "The day, from the beginning"}
           </h2>
           {ws.can("close_day") && isToday && day.data?.status === "open" ? (

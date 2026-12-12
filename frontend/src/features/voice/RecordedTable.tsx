@@ -132,7 +132,7 @@ function CardRow({ r }: { r: RecordedItem }) {
       data-kind={r.kind}
       data-undone={state.undone || undefined}
     >
-      <div className={`h-1 ${state.undone ? "bg-stone-300" : "bg-gradient-to-r from-brand-600 via-brand-500 to-saffron"}`} aria-hidden="true" />
+      <div className={`h-1 ${state.undone ? "bg-stone-300" : " bg-brand-600  to-saffron"}`} aria-hidden="true" />
       <div className="p-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -181,7 +181,7 @@ export function RecordedTable({ items }: { items: RecordedItem[] }) {
   return (
     <section aria-label="Recorded" className="mt-4 animate-fade-up rounded-card bg-brand-50/60 p-3 ring-1 ring-brand-100" data-testid="recorded">
       <h4 className="flex items-center gap-2 text-base font-bold text-brand-900">
-        <span className="animate-pop inline-flex size-7 items-center justify-center rounded-full bg-gradient-to-br from-brand-600 to-brand-800 text-white shadow-brand" aria-hidden="true">
+        <span className="animate-pop inline-flex size-7 items-center justify-center rounded-full bg-brand-600 text-white shadow-raised" aria-hidden="true">
           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
             <path d="M5 12.5l4.5 4.5L19 7.5" />
           </svg>

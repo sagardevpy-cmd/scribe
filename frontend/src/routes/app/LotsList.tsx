@@ -34,7 +34,7 @@ function CropTile({ crop }: { crop: string }) {
   return (
     <span
       aria-hidden="true"
-      className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-accent-50 to-accent-100 text-lg font-bold text-accent-800 ring-1 ring-accent-200 ring-inset"
+      className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl bg-accent-50 text-lg font-bold text-accent-800 ring-1 ring-accent-200 ring-inset"
     >
       {letter}
     </span>
@@ -72,7 +72,7 @@ function LotRow({ lot }: { lot: Lot }) {
         </span>
         <span className="mt-3 flex items-center gap-2" aria-hidden="true">
           <span className="block h-2 flex-1 overflow-hidden rounded-full bg-surface-sunken">
-            <span className="block h-full rounded-full bg-gradient-to-r from-brand-500 to-brand-700 transition-[width] duration-500 ease-out-soft" style={{ width: `${share}%` }} />
+            <span className="block h-full rounded-full bg-brand-500 transition-[width] duration-500 ease-out-soft" style={{ width: `${share}%` }} />
           </span>
           <span className="tabular w-16 text-right text-xs font-semibold text-stone-600">{share}% sold</span>
         </span>
