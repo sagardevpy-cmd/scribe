@@ -47,6 +47,28 @@ function IosHint({ tone }: { tone: "light" | "dark" }) {
   );
 }
 
+type HintKind = "ios" | "inapp" | "android" | "desktop";
+
+function hintKind(): HintKind {
+  if (isIos()) return "ios";
+  const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  // WhatsApp / Instagram / Facebook in-app browsers cannot install apps.
+  if (/WhatsApp|Instagram|FBAN|FBAV|; wv\)/i.test(ua)) return "inapp";
+  if (/Android/i.test(ua)) return "android";
+  return "desktop";
+}
+
+function ManualHint({ kind, tone }: { kind: HintKind; tone: "light" | "dark" }) {
+  if (kind === "ios") return <IosHint tone={tone} />;
+  const cls = `text-sm leading-relaxed ${tone === "dark" ? "text-white/90" : "text-stone-700"}`;
+  const b = (t: string) => <strong className="font-semibold">{t}</strong>;
+  if (kind === "inapp")
+    return <p className={cls}>Open this page in {b("Chrome")} first (tap {b("⋮")} then {b("Open in Chrome")}), then tap {b("Install app")}.</p>;
+  if (kind === "android")
+    return <p className={cls}>In Chrome, tap the {b("⋮")} menu (top right), then {b("Install app")} or {b("Add to Home screen")}.</p>;
+  return <p className={cls}>In Chrome or Edge, click the {b("install icon")} at the right of the address bar, or open the {b("⋮")} menu and choose {b("Install TradeScribe")}.</p>;
+}
+
 export interface InstallAppButtonProps {
   /**
    * "banner": a branded card with a dismiss button (Home / dashboard top).
@@ -54,24 +76,29 @@ export interface InstallAppButtonProps {
    */
   variant?: "banner" | "button";
   className?: string;
+  /** Button colours for light or dark backgrounds (button variant only). */
+  tone?: "light" | "dark";
 }
 
 /**
  * Offers "Install app" when the browser supports it (Chrome / Edge / Samsung on Android and desktop)
- * and an "Add to Home Screen" hint on iOS. Renders nothing when already installed or unsupported.
+ * and step-by-step instructions everywhere else (iOS, in-app browsers, Chrome before it offers the prompt).
+ * Renders nothing only when the app is already installed.
  */
-export function InstallAppButton({ variant = "banner", className = "" }: InstallAppButtonProps) {
+export function InstallAppButton({ variant = "banner", className = "", tone = "light" }: InstallAppButtonProps) {
   const { canPrompt, installed } = useSyncExternalStore(subscribe, getInstallState, getServerInstallState);
   const [dismissed, setDismissed] = useState(() => variant === "banner" && recentlyDismissed());
   const [showIosHint, setShowIosHint] = useState(false);
   const [busy, setBusy] = useState(false);
 
   if (installed || isStandalone()) return null;
-  const ios = isIos();
-  if (!canPrompt && !ios) return null;
+  // When the browser offers its own install prompt we use it; otherwise we show step-by-step instructions
+  // for this browser instead of hiding the option (Chrome does not always fire beforeinstallprompt).
+  const ios = !canPrompt;
+  const kind = hintKind();
 
   const install = async () => {
-    if (ios) {
+    if (!canPrompt) {
       setShowIosHint((v) => !v);
       return;
     }
@@ -91,14 +118,18 @@ export function InstallAppButton({ variant = "banner", className = "" }: Install
           onClick={install}
           disabled={busy}
           aria-expanded={ios ? showIosHint : undefined}
-          className="press focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded-control border border-line-strong bg-white px-4 text-sm font-semibold text-brand-800 shadow-card hover:border-brand-500 hover:bg-brand-50 active:bg-brand-100 disabled:opacity-60"
+          className={
+            tone === "dark"
+              ? "press focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded-control border border-white/40 bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/20 disabled:opacity-60"
+              : "press focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded-control border border-line-strong bg-white px-4 text-sm font-semibold text-brand-800 shadow-card hover:border-brand-500 hover:bg-brand-50 active:bg-brand-100 disabled:opacity-60"
+          }
         >
           <DownloadIcon className="size-4.5" />
           Install app
         </button>
         {ios && showIosHint && (
-          <div className="animate-fade-in rounded-control border border-line bg-surface-muted px-3 py-2">
-            <IosHint tone="light" />
+          <div className={`animate-fade-in max-w-sm rounded-control border px-3 py-2 ${tone === "dark" ? "border-white/25 bg-white/10" : "border-line bg-surface-muted"}`}>
+            <ManualHint kind={kind} tone={tone} />
           </div>
         )}
       </div>
@@ -129,7 +160,7 @@ export function InstallAppButton({ variant = "banner", className = "" }: Install
         <div className="min-w-0 flex-1">
           <p className="text-base font-semibold leading-snug">Install TradeScribe</p>
           {ios ? (
-            <IosHint tone="dark" />
+            <ManualHint kind={kind} tone="dark" />
           ) : (
             <p className="text-sm leading-relaxed text-white/85">
               Full screen, one tap from your home screen. <span lang="hi">फ़ोन पर ऐप की तरह।</span>

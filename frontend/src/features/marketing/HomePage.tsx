@@ -4,6 +4,7 @@ import { Link, useNavigate } from "react-router";
 import { api, queryKeys } from "../../api/endpoints";
 import { Alert } from "../../components/ui";
 import { clearScopedState } from "../../lib/storage";
+import { InstallAppButton } from "../../pwa/InstallAppButton";
 import { useConfig } from "../../state/session";
 import { NATIVE_LANGUAGES } from "./copy";
 import { PhoneMockup } from "./PhoneMockup";
@@ -146,6 +147,7 @@ export function HomePage() {
                 <span className="block pl-2 text-sm text-brand-100">{t.sampleNote}</span>
               </div>
             ) : null}
+            <InstallAppButton variant="button" tone="dark" className="mt-4" />
             {sample.error ? (
               <div className="mt-3 max-w-xl">
                 <Alert tone="error">{sample.error.message}</Alert>
