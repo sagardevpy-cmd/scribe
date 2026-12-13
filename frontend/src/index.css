@@ -102,22 +102,21 @@
     }
   }
 
+  /* Motion only, never transparency: text is fully readable (and passes contrast checks) from the first frame. */
   @keyframes fade-in {
     from {
-      opacity: 0;
+      transform: translateY(3px);
     }
     to {
-      opacity: 1;
+      transform: translateY(0);
     }
   }
 
   @keyframes pop {
     from {
-      opacity: 0;
       transform: scale(0.92);
     }
     to {
-      opacity: 1;
       transform: scale(1);
     }
   }
