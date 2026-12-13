@@ -115,7 +115,7 @@ export function AuthShell({
               <div className="rotate-[-1.5deg] rounded-2xl bg-white p-4 text-stone-900 shadow-float ring-1 ring-white/30">
                 <p className="text-xs font-semibold text-stone-600">“{t.mock.voice}”</p>
                 <div className="mt-3 flex items-center gap-2">
-                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white">
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-brand-900 text-white">
                     <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M5 12l5 5L20 7" />
                     </svg>

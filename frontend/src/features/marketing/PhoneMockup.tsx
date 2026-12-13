@@ -64,7 +64,7 @@ export function PhoneMockup({ t }: { t: SiteCopy }) {
                 <p className="text-xs text-stone-600">{t.mock.who}</p>
                 <p className="mt-1 text-xs font-semibold text-brand-800">{t.mock.after}</p>
                 <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
-                  <span className="rounded-lg bg-brand-600 py-2 text-center text-sm font-bold text-white shadow-raised">
+                  <span className="rounded-lg bg-brand-900 py-2 text-center text-sm font-bold text-white shadow-raised">
                     {t.mock.confirm}
                   </span>
                   <span className="rounded-lg border border-line-strong px-3 py-2 text-center text-sm font-bold text-brand-900">{t.mock.change}</span>

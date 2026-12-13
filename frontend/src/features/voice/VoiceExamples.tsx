@@ -31,7 +31,7 @@ export function VoiceExamples({ highlight }: { highlight: HintKey | null }) {
               aria-current={on ? "true" : undefined}
             >
               <span
-                className={`mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full ${on ? "bg-brand-700 text-white" : "bg-white text-brand-700 ring-1 ring-line"}`}
+                className={`mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full ${on ? "bg-brand-900 text-white" : "bg-white text-brand-700 ring-1 ring-line"}`}
                 aria-hidden="true"
               >
                 <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">

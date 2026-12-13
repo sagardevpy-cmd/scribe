@@ -133,7 +133,7 @@ function LotView({ lot }: { lot: Lot }) {
           }
           sub={
             <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-stone-100" aria-hidden="true">
-              <span className="block h-full rounded-full bg-brand-600" style={{ width: `${soldShare(lot)}%` }} />
+              <span className="block h-full rounded-full bg-brand-900" style={{ width: `${soldShare(lot)}%` }} />
             </span>
           }
         />

@@ -52,7 +52,7 @@ function Section({ id, title, sub, children, tone = "white" }: { id: string; tit
     <section id={id} aria-labelledby={`${id}-title`} className={`scroll-mt-20 px-4 py-16 sm:py-24 ${tone === "tint" ? "bg-surface-muted" : "bg-white"}`}>
       <div className="mx-auto max-w-6xl">
         <Reveal>
-          <span className="block h-1 w-10 rounded-full bg-brand-600 " aria-hidden="true" />
+          <span className="block h-1 w-10 rounded-full bg-brand-900 " aria-hidden="true" />
           <h2 id={`${id}-title`} className="mt-4 text-3xl font-bold tracking-tight text-stone-900 sm:text-4xl">
             {title}
           </h2>
@@ -128,7 +128,7 @@ export function HomePage() {
                   data-testid="explore-sample"
                 >
                   <span
-                    className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white"
+                    className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-900 text-white"
                     aria-hidden="true"
                   >
                     {sample.isPending ? (
@@ -191,7 +191,7 @@ export function HomePage() {
               <Reveal delay={i * 90} className="h-full">
                 <div className="lift h-full rounded-card border border-line bg-white p-6 shadow-card">
                   <span
-                    className="relative flex size-12 items-center justify-center rounded-2xl bg-brand-600 text-xl font-extrabold text-white shadow-raised"
+                    className="relative flex size-12 items-center justify-center rounded-2xl bg-brand-900 text-xl font-extrabold text-white shadow-raised"
                     aria-hidden="true"
                   >
                     {i + 1}
@@ -294,7 +294,7 @@ export function HomePage() {
               <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-3 text-lg font-semibold text-stone-900 [&::-webkit-details-marker]:hidden">
                 {f.q}
                 <span
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-800 transition-transform duration-300 group-open:rotate-180 group-open:bg-brand-700 group-open:text-white"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-800 transition-transform duration-300 group-open:rotate-180 group-open:bg-brand-900 group-open:text-white"
                   aria-hidden="true"
                 >
                   <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">

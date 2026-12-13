@@ -67,7 +67,7 @@ export function SiteHeader() {
           </Link>
           <Link
             to="/signup"
-            className={`${BTN} press bg-brand-600 text-white shadow-raised hover:bg-brand-700 `}
+            className={`${BTN} press bg-brand-900 text-white shadow-raised hover:bg-brand-800 `}
           >
             {t.startFree}
           </Link>

@@ -14,7 +14,7 @@ const DEVANAGARI = /[\u0900-\u097F]/;
 function StepIcon({ state }: { state: StepState }) {
   if (state === "done")
     return (
-      <span className="animate-pop relative z-10 flex size-8 items-center justify-center rounded-full bg-brand-600 text-white shadow-raised" aria-hidden="true">
+      <span className="animate-pop relative z-10 flex size-8 items-center justify-center rounded-full bg-brand-900 text-white shadow-raised" aria-hidden="true">
         <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
           <path d="M5 12.5l4.5 4.5L19 7.5" />
         </svg>
@@ -110,7 +110,7 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
           <li key={s.label} className="relative flex flex-col items-center gap-1.5 px-0.5 text-center" data-state={s.state}>
             {i > 0 ? (
               <span
-                className={`absolute top-4 right-1/2 h-0.5 w-full -translate-y-1/2 transition-colors duration-500 ${s.state === "todo" ? "bg-line-strong" : s.state === "failed" ? "bg-red-300" : "bg-brand-600"}`}
+                className={`absolute top-4 right-1/2 h-0.5 w-full -translate-y-1/2 transition-colors duration-500 ${s.state === "todo" ? "bg-line-strong" : s.state === "failed" ? "bg-red-300" : "bg-brand-900"}`}
                 aria-hidden="true"
               />
             ) : null}
@@ -265,7 +265,7 @@ function ClarificationBox({
           mic?.scrollIntoView({ block: "center" });
           mic?.focus();
         }}
-        className="press mt-3 inline-flex min-h-12 items-center gap-2 rounded-control bg-brand-600 px-4 font-semibold text-white shadow-raised hover:bg-brand-700 focus-visible:outline-4 focus-visible:outline-offset-2"
+        className="press mt-3 inline-flex min-h-12 items-center gap-2 rounded-control bg-brand-900 px-4 font-semibold text-white shadow-raised hover:bg-brand-800 focus-visible:outline-4 focus-visible:outline-offset-2"
         data-testid="answer-with-mic"
       >
         <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">

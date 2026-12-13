@@ -125,7 +125,7 @@ export function DraftActionCard({ draftId, onSettled }: { draftId: string; onSet
       data-status={d.status}
     >
       <span
-        className={`absolute inset-x-0 top-0 h-1 ${saved ? " bg-brand-600 " : open ? " bg-amber-400 to-saffron" : "bg-stone-300"}`}
+        className={`absolute inset-x-0 top-0 h-1 ${saved ? " bg-brand-900 " : open ? " bg-amber-400 to-saffron" : "bg-stone-300"}`}
         aria-hidden="true"
       />
       <p className="flex flex-wrap items-center gap-2 text-sm font-bold">
@@ -138,7 +138,7 @@ export function DraftActionCard({ draftId, onSettled }: { draftId: string; onSet
           }`}
           data-testid="job-draft-status"
         >
-          <span className={`size-1.5 rounded-full ${saved ? "bg-brand-600" : open ? "bg-saffron" : "bg-stone-500"}`} aria-hidden="true" />
+          <span className={`size-1.5 rounded-full ${saved ? "bg-brand-900" : open ? "bg-saffron" : "bg-stone-500"}`} aria-hidden="true" />
           {statusLabel}
         </span>
         <span className="tabular ml-auto font-normal text-stone-600">v{d.revision}</span>

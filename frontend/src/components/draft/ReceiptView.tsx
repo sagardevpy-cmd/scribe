@@ -13,7 +13,7 @@ export function ReceiptView({ receipt }: { receipt: Receipt }) {
     <Card className="animate-fade-up relative overflow-hidden border-brand-600 shadow-raised" labelledBy="receipt-title">
       <span className="absolute inset-x-0 top-0 h-1.5 bg-brand-900" aria-hidden="true" />
       <div className="flex items-start gap-3 pt-1">
-        <span className="animate-pop mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white shadow-raised ring-4 ring-brand-50" aria-hidden="true">
+        <span className="animate-pop mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-full bg-brand-900 text-white shadow-raised ring-4 ring-brand-50" aria-hidden="true">
           <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
             <path d="M5 12l5 5 9-11" />
           </svg>

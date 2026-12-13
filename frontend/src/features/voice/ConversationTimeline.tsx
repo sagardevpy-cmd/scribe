@@ -29,7 +29,7 @@ function EventRow({ ev }: { ev: ConversationEvent }) {
     case "user_text": {
       const sample = b["sample"] === true || b["channel"] === "sample";
       return (
-        <div className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-brand-700 p-3 text-white shadow-card">
+        <div className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-brand-900 p-3 text-white shadow-card">
           <p className="text-sm font-semibold text-white/90">
             {sample ? (
               <span className="mr-2 rounded-full bg-amber-100 px-2 text-xs leading-5 font-bold text-amber-950" data-testid="sample-input-label">
@@ -44,7 +44,7 @@ function EventRow({ ev }: { ev: ConversationEvent }) {
     }
     case "user_audio":
       return (
-        <div className="ml-auto flex w-fit max-w-[85%] items-center gap-2 rounded-2xl rounded-br-md bg-brand-700 p-3 text-white shadow-card">
+        <div className="ml-auto flex w-fit max-w-[85%] items-center gap-2 rounded-2xl rounded-br-md bg-brand-900 p-3 text-white shadow-card">
           <svg viewBox="0 0 24 24" className="size-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
             <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" />
           </svg>

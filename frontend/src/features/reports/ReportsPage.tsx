@@ -105,7 +105,7 @@ function Section({ data, depth = 0 }: { data: Record<string, unknown>; depth?: n
         </dl>
       ) : null}
       {nested.length ? (
-        <div className={depth === 0 ? "grid items-start gap-3 lg:grid-cols-2" : "flex flex-col gap-3"}>
+        <div className={depth === 0 ? "grid items-start gap-3 lg:grid-cols-2 [&>*]:min-w-0" : "flex min-w-0 flex-col gap-3 [&>*]:min-w-0"}>
           {nested.map(([k, v]) => {
             if (Array.isArray(v)) {
               const rows = v.filter(isRecord);
@@ -176,7 +176,7 @@ export function ReportsPage() {
         <h2 id="report-title" className="text-lg font-bold">
           {label} · {formatDate(date)}
         </h2>
-        <div aria-hidden="true" className="mt-3 h-px bg-brand-200 via-line " />
+        <div aria-hidden="true" className="mt-3 h-px bg-brand-200" />
         {q.isPending ? <Loading label="Loading report…" /> : q.isError ? <Alert tone="error">{q.error.message}</Alert> : <ReportBody data={q.data} />}
       </Card>
       <Card className="mt-4" labelledBy="export-title">

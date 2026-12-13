@@ -134,7 +134,7 @@ export function InstallAppButton({ variant = "banner", className = "", tone = "l
           onClick={install}
           disabled={busy}
           aria-expanded={ios ? showIosHint : undefined}
-          className="press focus-ring mt-3 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-control bg-brand-600 px-4 text-base font-semibold text-white shadow-raised hover:bg-brand-700 disabled:opacity-70"
+          className="press focus-ring mt-3 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-control bg-brand-900 px-4 text-base font-semibold text-white shadow-raised hover:bg-brand-800 disabled:opacity-70"
         >
           <DownloadIcon className="size-5" />
           Install app
