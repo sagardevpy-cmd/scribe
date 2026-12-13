@@ -25,8 +25,8 @@ async function mockJob(page: Page, state: { body: JobBody }): Promise<void> {
 
 async function sendNote(page: Page, ws: string, text: string): Promise<void> {
   await page.goto(`/w/${ws}/assistant`);
-  await page.getByLabel("What happened?").fill(text);
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByLabel("क्या हुआ?").fill(text);
+  await page.getByRole("button", { name: "भेजें", exact: true }).click();
 }
 
 test("a parked arrival shows as Waiting; after the farmer is answered, the next note records both", async ({ page }) => {
@@ -87,8 +87,8 @@ test("a parked arrival shows as Waiting; after the farmer is answered, the next 
       { draft_id: lot.id, kind: "lot_intake", receipt_ref: lotRes.receipt.short_ref, party: name, crop: "Tomato", quantity: "20", unit: "crate" },
     ],
   };
-  await page.getByLabel("What happened?").fill("Baldi gaon");
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByLabel("क्या हुआ?").fill("Baldi gaon");
+  await page.getByRole("button", { name: "भेजें", exact: true }).click();
   const recorded = page.getByTestId("recorded").first();
   await expect(recorded).toBeVisible();
   await expect(recorded.locator('[data-testid="recorded-row"], [data-testid="recorded-card"]')).toHaveCount(2);
@@ -123,7 +123,7 @@ test("an issued statement from a note shows with a working Download PDF", async 
   expect(file.suggestedFilename()).toMatch(/\.pdf$/);
   const saved = await file.path();
   expect(readFileSync(saved).subarray(0, 5).toString(), "downloaded file is a PDF").toBe("%PDF-");
-  await expect(page.getByTestId("job-timeline").first().getByText("Answered")).toBeVisible();
+  await expect(page.getByTestId("job-timeline").first().getByText("जवाब दे दिया")).toBeVisible();
 });
 
 test("one transport question for several lots shows the waiting lots as chips, not choice buttons", async ({ page }) => {

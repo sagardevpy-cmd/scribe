@@ -36,7 +36,7 @@ function StepIcon({ state }: { state: StepState }) {
   return <span className="relative z-10 block size-8 rounded-full border-2 border-dashed border-line-strong bg-white" aria-hidden="true" />;
 }
 
-const STEP_SR: Record<StepState, string> = { done: "done", active: "in progress", todo: "waiting", failed: "failed" };
+const STEP_SR: Record<StepState, string> = { done: "हो गया", active: "चल रहा है", todo: "बाकी", failed: "नहीं हो पाया" };
 
 interface JobCardProps {
   jobId: string;
@@ -104,7 +104,7 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
         className="mt-4 grid gap-1 rounded-card bg-surface-muted px-1 py-3 ring-1 ring-line"
         style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}
         data-testid="job-timeline"
-        aria-label="Progress"
+        aria-label="प्रगति"
       >
         {steps.map((s, i) => (
           <li key={s.label} className="relative flex flex-col items-center gap-1.5 px-0.5 text-center" data-state={s.state}>
@@ -126,7 +126,14 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
           </li>
         ))}
       </ol>
-      <p className="mt-2 text-sm text-stone-700">Complete entries are recorded automatically; if anything is missing you will be asked.</p>
+      {!terminalNow && !failed ? (
+        <div className="mt-3" data-testid="job-working">
+          <div className="h-2 overflow-hidden rounded-full bg-surface-sunken" aria-hidden="true">
+            <div className="ts-progress h-full w-1/3 rounded-full bg-accent-500" />
+          </div>
+          <p className="mt-2 text-sm font-semibold text-brand-900">बस कुछ सेकंड… आपका हिसाब तैयार हो रहा है</p>
+        </div>
+      ) : null}
 
       {job.isError ? (
         <div className="mt-3">
@@ -139,12 +146,7 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
         </div>
       ) : null}
 
-      {transcript ? (
-        <div className="mt-3 ml-auto w-fit max-w-[92%] rounded-2xl rounded-br-md bg-brand-50 p-3 ring-1 ring-brand-100" data-testid="job-transcript">
-          <p className="text-sm font-semibold text-brand-900">{hasAudio ? "We heard" : "You wrote"}</p>
-          <p className="text-lg break-words">“{transcript}”</p>
-        </div>
-      ) : null}
+      {/* Transcript ("We heard") is not shown: the user cares about the result, not the text. */}
 
       {data?.reply && !failed && data.reply.trim() !== (data.clarification?.question ?? "").trim() ? (
         <div className="mt-3 w-fit max-w-[92%] rounded-2xl rounded-bl-md border border-line bg-white p-3 shadow-card" data-testid="job-reply">

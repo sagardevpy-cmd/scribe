@@ -188,7 +188,7 @@ export function AssistantPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle sub="Say what happened — arrivals, sales, money, settlements, pattis, questions or closing the day. Complete entries are recorded automatically and shown as a table; if something is missing, the assistant asks.">Speak</PageTitle>
+      <PageTitle sub="जो हुआ, बस बोल दीजिए — हम हिसाब में दर्ज कर देंगे।">बोलिए</PageTitle>
 
       {notConfigured ? (
         <Alert tone="warning" title="Voice notes can't be understood right now" live={false}>
@@ -204,9 +204,9 @@ export function AssistantPage() {
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <h2 id="record-title" className="text-lg font-bold sm:text-xl">
-              Record a voice note
+              वॉइस नोट रिकॉर्ड करें
             </h2>
-            <p className="text-sm text-white/85">Up to 30 seconds. Example: “{GOLDEN_SENTENCE}”.</p>
+            <p className="text-sm text-white/85">30 सेकंड तक। जैसे: “{GOLDEN_SENTENCE}”</p>
           </div>
           <span
             aria-hidden="true"
@@ -215,7 +215,7 @@ export function AssistantPage() {
             }`}
           >
             <span className={`size-2 rounded-full ${isRecording ? "ts-blink bg-white" : recording ? "bg-stone-900" : "bg-emerald-300"}`} />
-            {isRecording ? "Listening" : isRequesting ? "Starting" : recording ? "Ready to send" : "Ready"}
+            {isRecording ? "सुन रहे हैं" : isRequesting ? "शुरू हो रहा है" : recording ? "भेजने के लिए तैयार" : "तैयार"}
           </span>
         </div>
 
@@ -260,7 +260,7 @@ export function AssistantPage() {
                     {isRecording ? <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" /> : <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" />}
                   </svg>
                 </span>
-                {isRecording ? "Tap to stop" : isRequesting ? "Starting…" : "Tap to record"}
+                {isRecording ? "रोकने के लिए दबाएँ" : isRequesting ? "शुरू हो रहा है…" : "बोलने के लिए दबाएँ"}
               </button>
             </div>
             <div className={`ts-wave ${isRecording ? "text-white" : "text-white/40"}`} data-live={isRecording} aria-hidden="true">
@@ -305,7 +305,7 @@ export function AssistantPage() {
               }`}
               data-testid="hold-to-talk"
             >
-              Hold to talk (release to stop)
+              दबाकर बोलें (छोड़ने पर रुकेगा)
             </button>
             {isRecording || isRequesting ? (
               <Button variant="danger" block onClick={recorder.cancel}>
@@ -349,11 +349,11 @@ export function AssistantPage() {
               variant={tooLong ? "secondary" : "primary"}
               className={`min-h-14 text-lg ${tooLong ? "" : "bg-none! bg-white! text-brand-900! shadow-float hover:bg-brand-50!"}`}
               loading={upload.isPending}
-              loadingText="Sending…"
+              loadingText="भेज रहे हैं…"
               onClick={() => upload.mutate({ rec: recording, requestId: requestIdFor(recording) })}
               data-testid="send-recording"
             >
-              {upload.isError ? "Send again" : tooLong ? "Send to keep it (will not be processed)" : "Send note"}
+              {upload.isError ? "फिर से भेजें" : tooLong ? "रखने के लिए भेजें (प्रोसेस नहीं होगा)" : "नोट भेजें"}
             </Button>
             <Button
               variant="secondary"
@@ -376,13 +376,13 @@ export function AssistantPage() {
 
       <Card labelledBy="type-title">
         <h2 id="type-title" className="text-lg font-bold">
-          Can&apos;t use the mic? Type instead
+          माइक नहीं चल रहा? यहाँ लिखें
         </h2>
         <form onSubmit={submitText} noValidate className="mt-2 flex flex-col gap-3">
           <TextArea
             id="assistant-text"
-            label="What happened?"
-            hint="Any language or mix is fine, for example Hinglish."
+            label="क्या हुआ?"
+            hint="किसी भी भाषा में लिखें।"
             value={text}
             onChange={(e) => {
               setText(e.target.value);
@@ -396,20 +396,20 @@ export function AssistantPage() {
               {intakeErrorMessage(sendText.error).body}
             </Alert>
           ) : null}
-          <Button type="submit" loading={sendText.isPending} loadingText="Sending…">
-            Send
+          <Button type="submit" loading={sendText.isPending} loadingText="भेज रहे हैं…">
+            भेजें
           </Button>
         </form>
       </Card>
 
-      <div ref={timelineRef} tabIndex={-1} role="region" aria-label="Your notes" className="flex flex-col gap-3 outline-none">
-        {turns.length > 0 ? <h2 className="text-lg font-bold">Your notes</h2> : null}
+      <div ref={timelineRef} tabIndex={-1} role="region" aria-label="आपके नोट" className="flex flex-col gap-3 outline-none">
+        {turns.length > 0 ? <h2 className="text-lg font-bold">आपके नोट</h2> : null}
         {turns.map((t) => (
           <JobCard
             key={t.ack.job_id}
             jobId={t.ack.job_id}
             hasAudio={t.kind === "audio"}
-            label={t.kind === "audio" ? "Voice note" : `Typed: “${t.text ?? ""}”`}
+            label={t.kind === "audio" ? "वॉइस नोट" : `लिखा: “${t.text ?? ""}”`}
             answering={sendText.isPending}
             onAnswer={({ text: answer, draftId }) => sendText.mutate({ text: answer, requestId: randomId(), draftId })}
           />

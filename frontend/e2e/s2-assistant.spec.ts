@@ -13,13 +13,12 @@ test("typed Hinglish sale reaches a draft or a clarification (live model)", asyn
   await createLot(page, ws);
 
   await page.getByTestId("home-speak").click();
-  await expect(page.getByRole("heading", { level: 1, name: "Speak" })).toBeVisible();
-  await page.getByLabel("What happened?").fill(GOLDEN);
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "बोलिए" })).toBeVisible();
+  await page.getByLabel("क्या हुआ?").fill(GOLDEN);
+  await page.getByRole("button", { name: "भेजें", exact: true }).click();
 
   const card = page.getByTestId("job-timeline").first();
   await expect(card).toBeVisible();
-  await expect(page.getByText("Complete entries are recorded automatically; if anything is missing you will be asked.").first()).toBeVisible();
   // D41 outcomes: a recorded table, a question, a waiting draft, or a visible failure. Never a silent success.
   const outcome = page
     .getByTestId("recorded")
@@ -46,7 +45,7 @@ test("microphone denied falls back to typed entry (synthetic getUserMedia reject
   await page.goto(`/w/${ws}/assistant`);
   await page.getByTestId("record-toggle").click();
   await expect(page.getByText("Microphone permission is blocked")).toBeVisible();
-  await expect(page.getByLabel("What happened?")).toBeVisible();
+  await expect(page.getByLabel("क्या हुआ?")).toBeVisible();
 });
 
 test("sample workspace: picker sends a labelled fictional sample input that appears in the conversation timeline", async ({ page }) => {
@@ -71,7 +70,7 @@ test.describe("WEB-06 capture fallbacks (synthetic browser stubs)", () => {
     await page.goto(`/w/${ws}/assistant`);
     await expect(page.getByTestId("record-toggle")).toBeDisabled();
     await expect(page.getByText("Recording is not available in this browser. Type the sale below.")).toBeVisible();
-    await expect(page.getByLabel("What happened?")).toBeEditable();
+    await expect(page.getByLabel("क्या हुआ?")).toBeEditable();
   });
 
   test("MediaRecorder unsupported: recording disabled, typed entry offered", async ({ page }) => {
@@ -82,7 +81,7 @@ test.describe("WEB-06 capture fallbacks (synthetic browser stubs)", () => {
     await page.goto(`/w/${ws}/assistant`);
     await expect(page.getByTestId("record-toggle")).toBeDisabled();
     await expect(page.getByText("Recording is not available in this browser. Type the sale below.")).toBeVisible();
-    await expect(page.getByLabel("What happened?")).toBeEditable();
+    await expect(page.getByLabel("क्या हुआ?")).toBeEditable();
   });
 
   test("no microphone device: clear message and typed entry", async ({ page }) => {
@@ -94,6 +93,6 @@ test.describe("WEB-06 capture fallbacks (synthetic browser stubs)", () => {
     await page.goto(`/w/${ws}/assistant`);
     await page.getByTestId("record-toggle").click();
     await expect(page.getByText("No microphone found")).toBeVisible();
-    await expect(page.getByLabel("What happened?")).toBeEditable();
+    await expect(page.getByLabel("क्या हुआ?")).toBeEditable();
   });
 });

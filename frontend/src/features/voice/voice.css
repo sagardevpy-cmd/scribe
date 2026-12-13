@@ -77,3 +77,11 @@
     animation: none;
   }
 }
+
+/* Indeterminate progress bar on a note that is still being worked on. */
+@keyframes ts-progress-move {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+.ts-progress { animation: ts-progress-move 1.3s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .ts-progress { animation: none; width: 100%; } }

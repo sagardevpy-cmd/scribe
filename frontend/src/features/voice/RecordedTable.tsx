@@ -78,7 +78,7 @@ function UndoButton({ state, label }: { state: ReturnType<typeof useUndo>; label
   if (state.undone) {
     return (
       <span className="inline-flex rounded-full bg-stone-200 px-2 py-0.5 text-sm font-semibold whitespace-nowrap text-stone-800" data-testid="recorded-undone">
-        Undone{state.reversalRef ? ` (${state.reversalRef})` : ""}
+        वापस ले लिया{state.reversalRef ? ` (${state.reversalRef})` : ""}
       </span>
     );
   }
@@ -89,11 +89,11 @@ function UndoButton({ state, label }: { state: ReturnType<typeof useUndo>; label
       className="min-h-11 px-3 py-1 text-sm"
       onClick={() => state.undo.mutate()}
       loading={state.undo.isPending}
-      loadingText="Undoing…"
-      aria-label={`Undo ${label}`}
+      loadingText="वापस ले रहे हैं…"
+      aria-label={`वापस लें: ${label}`}
       data-testid="recorded-undo"
     >
-      Undo
+      वापस लें
     </Button>
   );
 }
@@ -133,27 +133,18 @@ function CardRow({ r }: { r: RecordedItem }) {
       data-undone={state.undone || undefined}
     >
       <div className={`h-1 ${state.undone ? "bg-stone-300" : " bg-brand-900  to-saffron"}`} aria-hidden="true" />
-      <div className="p-3">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <p className={`text-xs font-bold tracking-wide text-brand-800 uppercase ${strike}`}>{kind}</p>
-            <p className={`text-base font-semibold break-words text-stone-900 ${strike}`}>{partyText(r.party)}</p>
-          </div>
-          <p className={`tabular shrink-0 text-right text-xl font-bold text-stone-900 ${strike}`}>{r.amount_paise ? formatPaise(r.amount_paise.replace(/^-/, "")) : "—"}</p>
+      <div className="flex items-center gap-3 p-3">
+        <div className="min-w-0 flex-1">
+          <p className={`text-base font-semibold break-words text-stone-900 ${strike}`}>{r.party ? partyText(r.party) : kind}</p>
+          {r.party && itemText(r) !== "—" ? <p className={`text-sm break-words text-stone-700 ${strike}`}>{itemText(r)}</p> : null}
+          <span className="sr-only">
+            {kind} {r.receipt_ref ?? ""} {rateText(r)} {modeText(r.payment_mode)}
+          </span>
         </div>
-        <div className="my-2 border-t border-dashed border-line-strong" aria-hidden="true" />
-        <dl className={`grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm ${strike}`}>
-          <dt className="text-stone-600">Item</dt>
-          <dd className="min-w-0 break-words">{itemText(r)}</dd>
-          <dt className="text-stone-600">Rate</dt>
-          <dd className="tabular">{rateText(r)}</dd>
-          <dt className="text-stone-600">Mode</dt>
-          <dd>{modeText(r.payment_mode)}</dd>
-        </dl>
-        <div className="mt-2 flex items-center justify-between gap-2">
-          {r.receipt_ref ? <RefBadge>{r.receipt_ref}</RefBadge> : <span />}
-          <UndoButton state={state} label={label} />
-        </div>
+        <p className={`tabular shrink-0 text-right text-lg font-bold text-stone-900 ${strike}`}>{r.amount_paise ? formatPaise(r.amount_paise.replace(/^-/, "")) : ""}</p>
+        <UndoButton state={state} label={label} />
+      </div>
+      <div className="px-3">
         {state.error ? <p className="mt-1 text-sm font-semibold text-red-800">{state.error}</p> : null}
       </div>
     </li>
@@ -186,9 +177,8 @@ export function RecordedTable({ items }: { items: RecordedItem[] }) {
             <path d="M5 12.5l4.5 4.5L19 7.5" />
           </svg>
         </span>
-        Recorded
+        दर्ज हो गया
       </h4>
-      <p className="text-sm text-stone-700">Saved automatically. To fix one, say “galat hai, hata do” or tap Undo; the original stays in the history.</p>
       {wide ? (
       <div className="mt-2 overflow-x-auto rounded-card border border-line bg-white shadow-card">
         <table className="w-full border-collapse text-left text-sm">
