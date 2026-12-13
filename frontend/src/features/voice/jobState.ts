@@ -16,25 +16,25 @@ export function timelineSteps(job: JobStatus | undefined, hasAudio: boolean): { 
   const current = hasAudio ? reached : Math.max(reached, 2);
   const finalLabel = failed
     ? state === "too_long"
-      ? "बहुत लंबा: छोटा नोट रिकॉर्ड करें"
+      ? "Too long: record a shorter note"
       : state === "rejected" || job?.stage === "rejected"
-        ? "स्वीकार नहीं हुआ"
-      : "पूरा नहीं हो पाया"
+        ? "Not accepted"
+      : "Could not finish"
     : CLARIFY.has(state)
-      ? "आपका जवाब चाहिए"
+      ? "Needs your answer"
       : state === "answered" || job?.stage === "answered"
-        ? "जवाब दे दिया"
+        ? "Answered"
         : (job?.recorded?.length ?? 0) > 0
-          ? "दर्ज हो गया"
+          ? "Recorded"
         : state === "awaiting_confirmation"
           ? (job?.drafts?.length ?? job?.draft_ids?.length ?? 0) > 1
-            ? "जाँच के लिए तैयार"
-            : "जाँच के लिए तैयार"
-        : "ड्राफ़्ट";
+            ? "Drafts ready to check"
+            : "Draft ready to check"
+        : "Draft";
   const steps = [
-    { label: "मिल गया", key: 0 },
-    ...(hasAudio ? [{ label: "सुन रहे हैं", key: 1 }] : []),
-    { label: "समझ रहे हैं", key: 2 },
+    { label: "Received", key: 0 },
+    ...(hasAudio ? [{ label: "Turning speech into text", key: 1 }] : []),
+    { label: "Understanding", key: 2 },
     { label: finalLabel, key: 3 },
   ];
   const done = isTerminalJob(state, job?.stage) && !failed;

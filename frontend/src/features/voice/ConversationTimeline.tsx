@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router";
 import { voiceApi, type ConversationEvent } from "../../api/voice";
 import { Alert, Card } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
@@ -21,6 +22,7 @@ async function allEvents(workspaceId: string, conversationId: string): Promise<C
 }
 
 function EventRow({ ev }: { ev: ConversationEvent }) {
+  const ws = useWorkspace();
   const b = ev.body ?? {};
   const time = <span className="text-xs font-normal text-stone-600">{formatDateTime(ev.created_at)}</span>;
   switch (ev.kind) {
@@ -34,7 +36,7 @@ function EventRow({ ev }: { ev: ConversationEvent }) {
                 Fictional sample input
               </span>
             ) : null}
-            आपने लिखा{str(b["channel"]) === "whatsapp" ? " (WhatsApp)" : ""} <span className="text-white/80 [&>span]:text-white/80">{time}</span>
+            You typed{str(b["channel"]) === "whatsapp" ? " on WhatsApp" : ""} <span className="text-white/80 [&>span]:text-white/80">{time}</span>
           </p>
           <p className="break-words">{str(b["text"]) ?? ""}</p>
         </div>
@@ -47,28 +49,54 @@ function EventRow({ ev }: { ev: ConversationEvent }) {
             <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" />
           </svg>
           <p className="text-sm font-semibold">
-            आपका वॉइस नोट{str(b["channel"]) === "whatsapp" ? " (WhatsApp)" : ""} <span className="[&>span]:text-white/80">{time}</span>
+            You sent a voice note{str(b["channel"]) === "whatsapp" ? " on WhatsApp" : ""} <span className="[&>span]:text-white/80">{time}</span>
           </p>
         </div>
       );
     case "transcript":
-      // Not shown: the user cares about the result, not the transcript.
-      return null;
+      return (
+        <div className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-brand-50 p-3 ring-1 ring-brand-100">
+          <p className="text-sm font-semibold text-brand-900">We heard {time}</p>
+          <p className="break-words">“{str(b["text"]) ?? ""}”</p>
+        </div>
+      );
+    case "assistant":
+      return (
+        <div className="w-fit max-w-[85%] rounded-2xl rounded-bl-md border border-line bg-white p-3 shadow-card">
+          <p className="text-sm font-semibold text-brand-800">TradeScribe {time}</p>
+          <p className="break-words">{str(b["text"]) ?? ""}</p>
+        </div>
+      );
     case "clarification":
       return (
         <div className="w-fit max-w-[85%] rounded-2xl rounded-bl-md border-2 border-amber-400 bg-amber-50 p-3">
-          <p className="text-sm font-semibold text-amber-950">सवाल {time}</p>
+          <p className="text-sm font-semibold text-amber-950">Question {time}</p>
           <p className="break-words">{str(b["question"]) ?? ""}</p>
         </div>
       );
-    case "draft":
-      // Not shown: the assistant reply right after it already says what was recorded or what is needed.
-      return null;
+    case "draft": {
+      const id = str(b["draft_id"]);
+      const committed = str(b["status"]) === "committed";
+      return (
+        <div className={`w-fit max-w-[85%] rounded-2xl rounded-bl-md border-2 bg-white p-3 shadow-card ${committed ? "border-brand-600" : "border-amber-400"}`}>
+          <p className="text-sm font-semibold">
+            {b["resumed"] === true ? "Sale drafted after the new buyer was confirmed · " : ""}
+            {committed ? "Recorded" : "Waiting for your answer"} {time}
+          </p>
+          <p className="break-words">{str(b["summary"]) ?? str(b["kind"]) ?? "Draft"}</p>
+          {id ? (
+            <Link to={ws.path(`drafts/${id}`)} className="inline-flex min-h-11 items-center font-semibold text-brand-900 underline underline-offset-4">
+              Open draft
+            </Link>
+          ) : null}
+        </div>
+      );
+    }
     case "error":
       return (
         <div className="w-fit max-w-[85%] rounded-2xl rounded-bl-md border-l-4 border-red-700 bg-red-50 p-3">
-          <p className="text-sm font-semibold text-red-900">दिक्कत {time}</p>
-          <p className="break-words">{str(b["message"]) ?? "कुछ गड़बड़ हुई। कुछ भी सेव नहीं हुआ।"}</p>
+          <p className="text-sm font-semibold text-red-900">Problem {time}</p>
+          <p className="break-words">{str(b["message"]) ?? "Something went wrong. Nothing was saved."}</p>
         </div>
       );
     default:
@@ -96,14 +124,14 @@ export function ConversationTimeline() {
   return (
     <Card labelledBy="conversation-title">
       <h2 id="conversation-title" className="text-lg font-bold">
-        बातचीत
+        Conversation
       </h2>
-      <p className="text-sm text-stone-700">आपने जो भी भेजा{whatsappEnabled ? " (यहाँ और WhatsApp पर)" : ""}, सबसे नया सबसे नीचे।</p>
+      <p className="text-sm text-stone-700">Everything you sent{whatsappEnabled ? " here and on WhatsApp" : ""}, newest at the bottom.</p>
       {conv.isError ? <Alert tone="error">{conv.error.message}</Alert> : null}
       {events.isError ? <Alert tone="error">{events.error.message}</Alert> : null}
       {!conversationId && !conv.isPending ? <p className="mt-2 text-stone-700">Nothing yet. Record, type or try a sample above.</p> : null}
       {items.length ? (
-        <ol className="mt-3 flex flex-col gap-2.5 rounded-card bg-surface-sunken/60 p-2 sm:p-3" data-testid="conversation-timeline" aria-label="बातचीत">
+        <ol className="mt-3 flex flex-col gap-2.5 rounded-card bg-surface-sunken/60 p-2 sm:p-3" data-testid="conversation-timeline" aria-label="Conversation history">
           {items.map((ev) => (
             <li key={ev.id} className="flex flex-col animate-fade-in">
               <EventRow ev={ev} />

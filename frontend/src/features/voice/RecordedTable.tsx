@@ -78,7 +78,7 @@ function UndoButton({ state, label }: { state: ReturnType<typeof useUndo>; label
   if (state.undone) {
     return (
       <span className="inline-flex rounded-full bg-stone-200 px-2 py-0.5 text-sm font-semibold whitespace-nowrap text-stone-800" data-testid="recorded-undone">
-        वापस ले लिया{state.reversalRef ? ` (${state.reversalRef})` : ""}
+        Undone{state.reversalRef ? ` (${state.reversalRef})` : ""}
       </span>
     );
   }
@@ -89,11 +89,11 @@ function UndoButton({ state, label }: { state: ReturnType<typeof useUndo>; label
       className="min-h-11 px-3 py-1 text-sm"
       onClick={() => state.undo.mutate()}
       loading={state.undo.isPending}
-      loadingText="वापस ले रहे हैं…"
-      aria-label={`वापस लें: ${label}`}
+      loadingText="Undoing…"
+      aria-label={`Undo ${label}`}
       data-testid="recorded-undo"
     >
-      वापस लें
+      Undo
     </Button>
   );
 }
@@ -177,7 +177,7 @@ export function RecordedTable({ items }: { items: RecordedItem[] }) {
             <path d="M5 12.5l4.5 4.5L19 7.5" />
           </svg>
         </span>
-        दर्ज हो गया
+        Recorded
       </h4>
       {wide ? (
       <div className="mt-2 overflow-x-auto rounded-card border border-line bg-white shadow-card">

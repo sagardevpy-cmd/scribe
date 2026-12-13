@@ -36,7 +36,7 @@ function StepIcon({ state }: { state: StepState }) {
   return <span className="relative z-10 block size-8 rounded-full border-2 border-dashed border-line-strong bg-white" aria-hidden="true" />;
 }
 
-const STEP_SR: Record<StepState, string> = { done: "हो गया", active: "चल रहा है", todo: "बाकी", failed: "नहीं हो पाया" };
+const STEP_SR: Record<StepState, string> = { done: "done", active: "in progress", todo: "waiting", failed: "failed" };
 
 interface JobCardProps {
   jobId: string;
@@ -104,7 +104,7 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
         className="mt-4 grid gap-1 rounded-card bg-surface-muted px-1 py-3 ring-1 ring-line"
         style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}
         data-testid="job-timeline"
-        aria-label="प्रगति"
+        aria-label="Progress"
       >
         {steps.map((s, i) => (
           <li key={s.label} className="relative flex flex-col items-center gap-1.5 px-0.5 text-center" data-state={s.state}>
@@ -131,7 +131,7 @@ export function JobCard({ jobId, hasAudio, label, onAnswer, answering }: JobCard
           <div className="h-2 overflow-hidden rounded-full bg-surface-sunken" aria-hidden="true">
             <div className="ts-progress h-full w-1/3 rounded-full bg-accent-500" />
           </div>
-          <p className="mt-2 text-sm font-semibold text-brand-900">बस कुछ सेकंड… आपका हिसाब तैयार हो रहा है</p>
+          <p className="mt-2 text-sm font-semibold text-brand-900">Just a few seconds…</p>
         </div>
       ) : null}
 

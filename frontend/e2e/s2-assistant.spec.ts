@@ -13,9 +13,9 @@ test("typed Hinglish sale reaches a draft or a clarification (live model)", asyn
   await createLot(page, ws);
 
   await page.getByTestId("home-speak").click();
-  await expect(page.getByRole("heading", { level: 1, name: "बोलिए" })).toBeVisible();
-  await page.getByLabel("क्या हुआ?").fill(GOLDEN);
-  await page.getByRole("button", { name: "भेजें", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Speak" })).toBeVisible();
+  await page.getByLabel("What happened?").fill(GOLDEN);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
 
   const card = page.getByTestId("job-timeline").first();
   await expect(card).toBeVisible();
@@ -45,7 +45,7 @@ test("microphone denied falls back to typed entry (synthetic getUserMedia reject
   await page.goto(`/w/${ws}/assistant`);
   await page.getByTestId("record-toggle").click();
   await expect(page.getByText("Microphone permission is blocked")).toBeVisible();
-  await expect(page.getByLabel("क्या हुआ?")).toBeVisible();
+  await expect(page.getByLabel("What happened?")).toBeVisible();
 });
 
 test("sample workspace: picker sends a labelled fictional sample input that appears in the conversation timeline", async ({ page }) => {
@@ -56,9 +56,8 @@ test("sample workspace: picker sends a labelled fictional sample input that appe
   await expect(page.getByText("Fictional sample input — sent as typed text")).toBeVisible();
   await page.getByRole("button", { name: "Send this sample input" }).first().click();
   await expect(page.getByTestId("job-timeline").first()).toBeVisible();
-  const timeline = page.getByTestId("conversation-timeline");
-  await expect(timeline).toBeVisible({ timeout: 20_000 });
-  await expect(timeline.getByTestId("sample-input-label").first()).toHaveText("Fictional sample input");
+  // The Speak screen shows the note as a card with its progress; there is no separate conversation list.
+  await expect(page.getByRole("region", { name: "Your notes" })).toContainText("Typed:");
 });
 
 test.describe("WEB-06 capture fallbacks (synthetic browser stubs)", () => {
@@ -70,7 +69,7 @@ test.describe("WEB-06 capture fallbacks (synthetic browser stubs)", () => {
     await page.goto(`/w/${ws}/assistant`);
     await expect(page.getByTestId("record-toggle")).toBeDisabled();
     await expect(page.getByText("Recording is not available in this browser. Type the sale below.")).toBeVisible();
-    await expect(page.getByLabel("क्या हुआ?")).toBeEditable();
+    await expect(page.getByLabel("What happened?")).toBeEditable();
   });
 
   test("MediaRecorder unsupported: recording disabled, typed entry offered", async ({ page }) => {
@@ -81,7 +80,7 @@ test.describe("WEB-06 capture fallbacks (synthetic browser stubs)", () => {
     await page.goto(`/w/${ws}/assistant`);
     await expect(page.getByTestId("record-toggle")).toBeDisabled();
     await expect(page.getByText("Recording is not available in this browser. Type the sale below.")).toBeVisible();
-    await expect(page.getByLabel("क्या हुआ?")).toBeEditable();
+    await expect(page.getByLabel("What happened?")).toBeEditable();
   });
 
   test("no microphone device: clear message and typed entry", async ({ page }) => {
@@ -93,6 +92,6 @@ test.describe("WEB-06 capture fallbacks (synthetic browser stubs)", () => {
     await page.goto(`/w/${ws}/assistant`);
     await page.getByTestId("record-toggle").click();
     await expect(page.getByText("No microphone found")).toBeVisible();
-    await expect(page.getByLabel("क्या हुआ?")).toBeEditable();
+    await expect(page.getByLabel("What happened?")).toBeEditable();
   });
 });

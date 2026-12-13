@@ -68,8 +68,8 @@ test("carry forward then close the day are recorded and shown in the Recorded ta
     }),
   );
   await page.goto(`/w/${ws}/assistant`);
-  await page.getByLabel("क्या हुआ?").fill(`${lotRef} ke bache crate kal ke liye rakho, phir aaj ka din band karo`);
-  await page.getByRole("button", { name: "भेजें", exact: true }).click();
+  await page.getByLabel("What happened?").fill(`${lotRef} ke bache crate kal ke liye rakho, phir aaj ka din band karo`);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   const table = page.getByTestId("recorded");
   await expect(table).toBeVisible();
   await expect(table.locator('[data-testid="recorded-row"], [data-testid="recorded-card"]')).toHaveCount(2);

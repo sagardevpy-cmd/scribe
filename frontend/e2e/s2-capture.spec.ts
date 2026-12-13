@@ -54,7 +54,7 @@ test("records about 2 seconds, plays back, uploads and shows processing timeline
   const res = await upload;
   expect(res.status(), await res.text()).toBe(202);
   await expect(page.getByTestId("job-timeline").first()).toBeVisible();
-  await expect(page.getByTestId("job-timeline").first().getByText("मिल गया")).toBeVisible();
+  await expect(page.getByTestId("job-timeline").first().getByText("Received")).toBeVisible();
   await expect(page.getByText("Saved", { exact: true })).toHaveCount(0);
 });
 
@@ -87,13 +87,13 @@ test("D16: a note longer than 30 seconds is not trimmed; it is uploaded to be ke
   await page.getByTestId("record-toggle").click();
   await expect(page.getByTestId("too-long-warning")).toContainText("It will be kept but not processed");
   await expect(page.getByTestId("recording-ready")).toContainText(/Recorded 0:3[1-9]/);
-  await expect(page.getByTestId("send-recording")).toHaveText(/प्रोसेस नहीं होगा/);
+  await expect(page.getByTestId("send-recording")).toHaveText(/will not be processed/);
   await expect.poll(() => trackStates(page)).toEqual(["ended"]);
 
   test.skip(!(await routeAvailable(page, ws, "POST", "/api/messages/audio")), "POST /api/messages/audio is not deployed on this stack");
   const upload = page.waitForResponse((r) => r.url().endsWith("/api/messages/audio") && r.request().method() === "POST");
   await page.getByTestId("send-recording").click();
   expect((await upload).status()).toBe(202);
-  await expect(page.getByText("बहुत लंबा: छोटा नोट रिकॉर्ड करें")).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText("Too long: record a shorter note")).toBeVisible({ timeout: 90_000 });
   await expect(page.getByTestId("job-draft")).toHaveCount(0);
 });

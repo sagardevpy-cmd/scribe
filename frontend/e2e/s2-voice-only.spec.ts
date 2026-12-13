@@ -24,7 +24,7 @@ test("old manual-entry URLs open the assistant with the matching spoken example 
     await expect(page.locator(`[data-testid="voice-example"][data-key="${key}"]`)).toHaveAttribute("aria-current", "true");
   }
   await expect(page.getByTestId("voice-examples")).toContainText("Aaj ka din band karo");
-  await expect(page.getByRole("heading", { name: "माइक नहीं चल रहा? यहाँ लिखें" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Can't use the mic? Type instead" })).toBeVisible();
   await expect(page.getByRole("link", { name: /Enter a sale by hand/ })).toHaveCount(0);
 });
 

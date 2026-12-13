@@ -25,8 +25,8 @@ async function mockJob(page: Page, state: { body: JobBody }): Promise<void> {
 
 async function say(page: Page, ws: string, text: string): Promise<void> {
   await page.goto(`/w/${ws}/assistant`);
-  await page.getByLabel("क्या हुआ?").fill(text);
-  await page.getByRole("button", { name: "भेजें", exact: true }).click();
+  await page.getByLabel("What happened?").fill(text);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
 }
 
 function rows(page: Page) {
@@ -79,9 +79,9 @@ test("a complete note shows a Recorded table (cards on phones); Undo reverses on
   // Undo the dependent collection, then the sale.
   const collRow = rows(page).filter({ hasText: "Money received" });
   await collRow.getByTestId("recorded-undo").click();
-  await expect(collRow.getByTestId("recorded-undone")).toContainText(/वापस ले लिया \(R-\d+\)/);
+  await expect(collRow.getByTestId("recorded-undone")).toContainText(/Undone \(R-\d+\)/);
   await saleRow.getByTestId("recorded-undo").click();
-  await expect(saleRow.getByTestId("recorded-undone")).toContainText(/वापस ले लिया \(R-\d+\)/);
+  await expect(saleRow.getByTestId("recorded-undone")).toContainText(/Undone \(R-\d+\)/);
   await expect(saleRow).toHaveAttribute("data-undone", "true");
   const after = await api<{ available_quantity: string }>(page, ws, "GET", `/api/lots/${lot.id}`);
   expect(after.body.available_quantity, "undo restored the stock").toBe("40");
